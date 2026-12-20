@@ -19,6 +19,7 @@ import {
   writableKvLabelsRecordSchema,
 } from "@paperclipai/shared";
 import { catalogTeamInstallSchema, catalogTeamPreviewSchema, updateWorkspacePreferenceSchema, issueDocumentBatchQuerySchema } from "@paperclipai/shared";
+import { addWorkTeamMemberSchema, createWorkTeamSchema, updateWorkTeamMemberSchema, updateWorkTeamSchema } from "@paperclipai/shared";
 import { MUSE_ASSET_VERSION, museStopBoundarySchema, museDetectorCleanupAttestationSchema, createGrokInvitationSchema, configureGrokRoutineSchema, verifyGrokRoutineSchema, recoverGrokRoutineSchema, pairGrokBindingSchema, stopGrokWorkSchema, retryGrokDeliverySchema, updateFastResponseSchema } from "@paperclipai/shared";
 import { slackTestMessageSchema, slackTestMessageResultSchema, slackManagerAuthorizationSchema, slackSetupOptionsSchema, slackManagedProvisionSchema, slackManagedResultSchema, slackRegistrationSchema, slackSetupActionSchema, slackInstallAuthorizationSchema, slackRegistrationStateSchema, slackAppConfigurationSchema, slackAvatarStateSchema, slackAccountStateSchema } from "@paperclipai/shared";
 import { experimentalApiMetadata } from "./experimental-api-metadata.js";
@@ -3510,6 +3511,32 @@ for (const route of [
       responses: { 201: r.ok(z.object({ resourceLinks: z.array(z.object({
         kind: z.enum(["agent", "project", "routine"]), id: z.string(), name: z.string(), href: z.string(),
       })) }).passthrough()), 400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound },
+    } : {}),
+  });
+}
+
+// ─── Work Teams (fork) ──────────────────────────────────────────────────────
+
+for (const route of [
+  ["get", "/api/companies/{companyId}/work-teams", "List work teams", undefined],
+  ["post", "/api/companies/{companyId}/work-teams", "Create work team", createWorkTeamSchema],
+  ["patch", "/api/companies/{companyId}/work-teams/{teamId}", "Update work team", updateWorkTeamSchema],
+  ["delete", "/api/companies/{companyId}/work-teams/{teamId}", "Delete work team", undefined],
+  ["post", "/api/companies/{companyId}/work-teams/{teamId}/members", "Add or update work team member", addWorkTeamMemberSchema],
+  ["patch", "/api/companies/{companyId}/work-teams/{teamId}/members/{memberId}", "Update work team member", updateWorkTeamMemberSchema],
+  ["delete", "/api/companies/{companyId}/work-teams/{teamId}/members/{memberId}", "Remove work team member", undefined],
+] as const) {
+  registerCurrentRoute({
+    method: route[0],
+    path: route[1],
+    tags: ["work-teams"],
+    summary: route[2],
+    body: route[3],
+    ...(route[0] === "get" ? {
+      query: z.object({
+        projectId: z.string().uuid().optional().describe("Only teams of this project."),
+        category: z.string().optional().describe("Only teams of this work category, such as coding, blog or marketing."),
+      }),
     } : {}),
   });
 }

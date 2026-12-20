@@ -112,7 +112,7 @@ export function workTeamRoutes(db: Db) {
   }
 
   router.get("/companies/:companyId/work-teams", async (req, res) => {
-    const companyId = req.params.companyId;
+    const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
     const projectId = typeof req.query.projectId === "string" ? req.query.projectId : null;
     const category = typeof req.query.category === "string" ? req.query.category : null;
@@ -132,7 +132,7 @@ export function workTeamRoutes(db: Db) {
     "/companies/:companyId/work-teams",
     validate(createWorkTeamSchema),
     async (req, res) => {
-      const companyId = req.params.companyId;
+      const companyId = req.params.companyId as string;
       assertCompanyAccess(req, companyId);
       await assertProjectInCompany(companyId, req.body.projectId);
       const [team] = await db
@@ -159,13 +159,13 @@ export function workTeamRoutes(db: Db) {
     "/companies/:companyId/work-teams/:teamId",
     validate(updateWorkTeamSchema),
     async (req, res) => {
-      const companyId = req.params.companyId;
+      const companyId = req.params.companyId as string;
       assertCompanyAccess(req, companyId);
       await assertProjectInCompany(companyId, req.body.projectId);
       const [team] = await db
         .update(workTeams)
         .set({ ...req.body, updatedAt: new Date() })
-        .where(and(eq(workTeams.id, req.params.teamId), eq(workTeams.companyId, companyId)))
+        .where(and(eq(workTeams.id, req.params.teamId as string), eq(workTeams.companyId, companyId)))
         .returning();
       if (!team) throw notFound("Work team not found");
       await audit(req, companyId, "work_team.updated", team.id, { ...req.body });
@@ -174,11 +174,11 @@ export function workTeamRoutes(db: Db) {
   );
 
   router.delete("/companies/:companyId/work-teams/:teamId", async (req, res) => {
-    const companyId = req.params.companyId;
+    const companyId = req.params.companyId as string;
     assertCompanyAccess(req, companyId);
     const [team] = await db
       .delete(workTeams)
-      .where(and(eq(workTeams.id, req.params.teamId), eq(workTeams.companyId, companyId)))
+      .where(and(eq(workTeams.id, req.params.teamId as string), eq(workTeams.companyId, companyId)))
       .returning();
     if (!team) throw notFound("Work team not found");
     await audit(req, companyId, "work_team.deleted", team.id, { name: team.name });
@@ -189,9 +189,9 @@ export function workTeamRoutes(db: Db) {
     "/companies/:companyId/work-teams/:teamId/members",
     validate(addWorkTeamMemberSchema),
     async (req, res) => {
-      const companyId = req.params.companyId;
+      const companyId = req.params.companyId as string;
       assertCompanyAccess(req, companyId);
-      const team = await loadTeam(companyId, req.params.teamId);
+      const team = await loadTeam(companyId, req.params.teamId as string);
       if (!team) throw notFound("Work team not found");
       const [agent] = await db
         .select({ id: agents.id })
@@ -224,16 +224,16 @@ export function workTeamRoutes(db: Db) {
     "/companies/:companyId/work-teams/:teamId/members/:memberId",
     validate(updateWorkTeamMemberSchema),
     async (req, res) => {
-      const companyId = req.params.companyId;
+      const companyId = req.params.companyId as string;
       assertCompanyAccess(req, companyId);
-      const team = await loadTeam(companyId, req.params.teamId);
+      const team = await loadTeam(companyId, req.params.teamId as string);
       if (!team) throw notFound("Work team not found");
       const [member] = await db
         .update(workTeamMembers)
         .set(req.body)
         .where(
           and(
-            eq(workTeamMembers.id, req.params.memberId),
+            eq(workTeamMembers.id, req.params.memberId as string),
             eq(workTeamMembers.teamId, team.id),
           ),
         )
@@ -250,15 +250,15 @@ export function workTeamRoutes(db: Db) {
   router.delete(
     "/companies/:companyId/work-teams/:teamId/members/:memberId",
     async (req, res) => {
-      const companyId = req.params.companyId;
+      const companyId = req.params.companyId as string;
       assertCompanyAccess(req, companyId);
-      const team = await loadTeam(companyId, req.params.teamId);
+      const team = await loadTeam(companyId, req.params.teamId as string);
       if (!team) throw notFound("Work team not found");
       const [member] = await db
         .delete(workTeamMembers)
         .where(
           and(
-            eq(workTeamMembers.id, req.params.memberId),
+            eq(workTeamMembers.id, req.params.memberId as string),
             eq(workTeamMembers.teamId, team.id),
           ),
         )

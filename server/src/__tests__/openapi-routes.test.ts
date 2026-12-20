@@ -119,6 +119,7 @@ const apiPrefixes: Record<string, string> = {
   "responsibility-metrics.ts": "/api",
   "responsibility-runs.ts": "/api",
   "teams-catalog.ts": "/api",
+  "work-teams.ts": "/api",
   "tool-access.ts": "/api",
   "voice-sessions.ts": "/api",
   "tool-gateway.ts": "/api",

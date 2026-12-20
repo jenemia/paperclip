@@ -6,10 +6,10 @@ import {
   WORK_TEAM_TEMPLATES,
   type WorkTeamCategory,
 } from "@paperclipai/shared";
-import { agentsApi } from "@/api/agents";
 import { projectsApi } from "@/api/projects";
 import { workTeamsApi } from "@/api/workTeams";
 import { useCompany } from "@/context/CompanyContext";
+import { companyAgentsQuery } from "@/lib/company-agents-query";
 import { queryKeys } from "@/lib/queryKeys";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -48,9 +48,9 @@ export function WorkTeamsPanel() {
     queryFn: () => projectsApi.list(companyId!),
     enabled: Boolean(companyId),
   });
+  // Reuse the shared roster query (60s staleTime) so the Agents page does not refetch it.
   const agents = useQuery({
-    queryKey: companyId ? queryKeys.agents.list(companyId) : ["agents", "none"],
-    queryFn: () => agentsApi.list(companyId!),
+    ...companyAgentsQuery(companyId ?? ""),
     enabled: Boolean(companyId),
   });
 

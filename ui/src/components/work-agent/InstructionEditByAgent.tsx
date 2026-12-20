@@ -27,6 +27,7 @@ export function InstructionEditByAgent({
   currentContent: string;
   onRequested?: () => void;
 }) {
+  const [expanded, setExpanded] = useState(false);
   const [request, setRequest] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +61,7 @@ export function InstructionEditByAgent({
         status: "todo",
       });
       setRequest("");
+      setExpanded(false);
       setNotice(
         "수정 요청 작업을 만들었습니다. 에이전트 실행이 끝나면 이 탭에 수정 후보가 나타나고, 검토 후 승인하면 적용됩니다.",
       );
@@ -69,6 +71,20 @@ export function InstructionEditByAgent({
     } finally {
       setBusy(false);
     }
+  }
+
+  // Collapsed by default so the instruction editor stays the tab's primary text field.
+  if (!expanded) {
+    return (
+      <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border p-3">
+        <p className="text-xs text-muted-foreground">
+          {notice ?? `자연어로 요청하면 ${agentName} 에이전트가 ${filePath} 수정안을 만듭니다. 승인 전에는 적용되지 않습니다.`}
+        </p>
+        <Button type="button" variant="outline" size="sm" onClick={() => setExpanded(true)}>
+          agent를 통해 변경
+        </Button>
+      </div>
+    );
   }
 
   return (
@@ -90,7 +106,10 @@ export function InstructionEditByAgent({
         </p>
       )}
       {notice && <p className="text-sm text-muted-foreground">{notice}</p>}
-      <div className="flex justify-end">
+      <div className="flex justify-end gap-2">
+        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => setExpanded(false)}>
+          닫기
+        </Button>
         <Button type="button" size="sm" disabled={!request.trim() || busy} onClick={() => void submit()}>
           {busy ? "요청 중…" : "수정안 요청"}
         </Button>
