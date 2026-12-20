@@ -183,6 +183,35 @@ function optionalString(value: unknown): string | null {
     : null;
 }
 
+const ANTIGRAVITY_EFFORTS = ["none", "low", "medium", "high", "xhigh", "max"] as const;
+type AntigravityEffort = (typeof ANTIGRAVITY_EFFORTS)[number];
+
+/** Validate the fork's work-agent difficulty stored as adapterConfig.effort. */
+function resolveAntigravityEffort(value: unknown): AntigravityEffort | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value !== "string" || !(ANTIGRAVITY_EFFORTS as readonly string[]).includes(value)) {
+    throw new Error(`Antigravity effort must be ${ANTIGRAVITY_EFFORTS.join(", ")}`);
+  }
+  return value as AntigravityEffort;
+}
+
+/**
+ * Fold the configured effort into the Antigravity model id.
+ *
+ * The agy CLI accepts `--effort`, but Paperclip runs `agy acp` (ACP), where
+ * the thinking level is the model slug's thought_level suffix
+ * (e.g. `gemini-3.8-flash-high`) and the runner selects it via
+ * session/set_model / session/set_config_option. So a family slug gains the
+ * `-<effort>` suffix here. A slug that already encodes a level wins and is
+ * returned unchanged: passing both is a hard error in the CLI, and the
+ * explicitly chosen model is the more specific setting.
+ */
+function applyAntigravityEffortToModel(model: string, effort: AntigravityEffort | undefined): string {
+  if (!effort || effort === "none") return model;
+  if (/-(low|medium|high|xhigh|max)$/.test(model)) return model;
+  return `${model}-${effort}`;
+}
+
 export function resolvePaperclipRunnerCursorCloudConfig(config: Record<string, unknown>): NativeCursorCloudConfig {
   const unsupportedEnvironment = Object.keys(asRecord(config.env)).filter(key => key !== "CURSOR_API_KEY");
   if (unsupportedEnvironment.length) {
@@ -520,6 +549,9 @@ export function resolvePaperclipRunnerProviderProfile(
   try { if (candidate === "acpx" && config.acpxAgent === "grok") resolveGrokEffort("grok", config.modelReasoningEffort ?? config.reasoningEffort ?? config.effort); } catch (error) {
     throw new PaperclipRunnerProviderProfileError("paperclip_runner_grok_effort_invalid", error instanceof Error ? error.message : "Invalid Grok effort");
   }
+  try { if (candidate === "acpx" && config.acpxAgent === "antigravity") resolveAntigravityEffort(config.effort); } catch (error) {
+    throw new PaperclipRunnerProviderProfileError("paperclip_runner_antigravity_effort_invalid", error instanceof Error ? error.message : "Invalid Antigravity effort");
+  }
   try { if (candidate === "acpx" && config.acpxAgent === "grok") resolveGrokDisableWebSearch("grok", config.disableWebSearch); } catch (error) {
     throw new PaperclipRunnerProviderProfileError("paperclip_runner_grok_search_invalid", error instanceof Error ? error.message : "Invalid Grok search policy");
   }
@@ -622,6 +654,11 @@ export function resolvePaperclipRunnerProviderProfile(
   if (acpxAgent === "antigravity" && (!model || ["auto", "default"].includes(model.toLowerCase()))) {
     throw new PaperclipRunnerProviderProfileError("paperclip_runner_acpx_model_required", "Google Antigravity requires an explicit model ID; there is no default model.");
   }
+  // Fork: work-agent thinking difficulty for Antigravity (adapterConfig.effort)
+  // is folded into the model slug; see applyAntigravityEffortToModel.
+  const effectiveModel = acpxAgent === "antigravity" && model
+    ? applyAntigravityEffortToModel(model, resolveAntigravityEffort(config.effort))
+    : model;
   const pendingAcpxProfile = acpxAgent === "antigravity"
     ? (antigravityReleasePending() ? PAPERCLIP_RUNNER_ACPX_PROFILES.find(profile => profile.value === "antigravity") : undefined)
     : PAPERCLIP_RUNNER_ACPX_PROFILES.find(profile => profile.value === acpxAgent && !profile.qualified);
@@ -629,8 +666,8 @@ export function resolvePaperclipRunnerProviderProfile(
     if (!model) throw new PaperclipRunnerProviderProfileError("paperclip_runner_acpx_model_required", `${pendingAcpxProfile.label} requires an explicit model ID; there is no default model.`);
     if (pendingAcpxProfile.value === "antigravity") {
       try {
-        if (resolveAntigravityCandidateAdmission({ companyId: context.companyId, model, target: context.candidateTarget }, process.env)) {
-          return { provider: "acpx", backend: "acpx_runtime", model, acpxAgent: "antigravity" };
+        if (resolveAntigravityCandidateAdmission({ companyId: context.companyId, model: effectiveModel ?? model, target: context.candidateTarget }, process.env)) {
+          return { provider: "acpx", backend: "acpx_runtime", model: effectiveModel ?? model, acpxAgent: "antigravity" };
         }
       } catch {
         throw new PaperclipRunnerProviderProfileError("paperclip_runner_acpx_qualification_invalid", "Antigravity candidate admission requires the authorized company, exact model and runtime identity.");
@@ -669,7 +706,7 @@ export function resolvePaperclipRunnerProviderProfile(
   }
   const selectedModel = acpxAgent === "grok" && model === "grok-build"
     ? DEFAULT_ACPX_RUNNER_MODELS.grok
-    : model || DEFAULT_ACPX_RUNNER_MODELS[acpxAgent] || "";
+    : effectiveModel || DEFAULT_ACPX_RUNNER_MODELS[acpxAgent] || "";
   let qualifiedProfile: ReturnType<typeof resolveQualifiedAcpxProfile>;
   try {
     qualifiedProfile = resolveQualifiedAcpxProfile(acpxAgent, selectedModel);

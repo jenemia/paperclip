@@ -13,7 +13,7 @@
 
 - **트리거**: 수동 지시 / 파이프라인 인계 / 스케줄·루틴(cron 입력, 루틴 자동 생성) / 외부 이벤트(웹훅 루틴 자동 생성). 수동·인계는 티켓 배정 시 깨어나는 기존 방식으로 동작하고, 선택값은 에이전트 메타데이터에 기록됩니다.
 - **할 일**: 역할 템플릿(UI 시안·스펙, 리소스 제작, 코드 구현, 검토, 분석·분배, 조사, 콘텐츠 제작, 커스텀) 선택 + 역할 설명. 템플릿이 지시문(AGENTS.md) 초안과 완료 기준을 채우고 미리보기를 보여줍니다.
-- **LLM 모델과 생각 난도**: 하니스(CLI)를 고르면 그 CLI의 모델 목록이 뜹니다. 생각 난도(낮음/보통/높음/최대)는 하니스별 실제 설정으로 변환됩니다(Codex `modelReasoningEffort`, Claude `effort`, Grok `reasoningEffort`, OpenCode `variant`, Pi `thinking`). 지원하지 않는 하니스(예: Antigravity)는 난도 선택이 비활성화됩니다.
+- **LLM 모델과 생각 난도**: 하니스(CLI)를 고르면 그 CLI의 모델 목록이 뜹니다. 생각 난도(낮음/보통/높음/최대)는 하니스별 실제 설정으로 변환됩니다(Codex `modelReasoningEffort`, Claude `effort`, Grok `reasoningEffort`, OpenCode `variant`, Pi `thinking`, Antigravity `effort`). Antigravity(agy)는 `agy acp`로 실행되므로 난도가 모델 슬러그의 thought_level 접미사로 반영됩니다(예: `gemini-3.8-flash` + 높음 → `gemini-3.8-flash-high`). 모델 슬러그가 이미 난도를 포함하면 슬러그가 우선하고 난도 설정은 무시됩니다. 지원하지 않는 하니스는 난도 선택이 비활성화됩니다.
 - 소속 팀·프로젝트·팀 내 단계 순서를 함께 지정할 수 있습니다.
 
 아직 없는 것: 트리거 조건 필터(라벨·키워드), 복제·정의 파일 export/import, 테스트 실행(dry-run), 티켓별 모델·난도 override, 로그인 상태 표시.
@@ -70,5 +70,6 @@
 
 - 2026-12-21: fork 생성. README를 이 문서로 교체하고 수정 스펙([docs/fork-spec.md](docs/fork-spec.md)) 추가.
 - 2026-12-21: 업무 에이전트 추가 폼, 업무 팀(테이블·API·UI·템플릿), 지시문 탭의 "agent를 통해 변경" 구현. 실행 검증은 Mac에서 진행 예정.
+- 2026-12-21: Antigravity(agy) 생각 난도 지원. 폼에서 난도 선택 활성화, `adapterConfig.effort`를 모델 슬러그 thought_level 접미사로 변환해 실행에 반영(슬러그가 이미 난도를 포함하면 슬러그 우선).
 
 코드 수정이 들어갈 때마다 위 "수정 내용"과 이 이력을 함께 갱신합니다.
