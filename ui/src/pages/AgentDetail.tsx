@@ -166,6 +166,7 @@ import { buildPermissionsForTrustPreset, getTrustPreset } from "../lib/trust-pol
 import { agentRouteRef } from "../lib/utils";
 import { syncAgentRouteAfterRename } from "./agent-detail/agent-route";
 import { InstructionsBundleSettings } from "./agent-detail/InstructionsBundleSettings";
+import { InstructionEditByAgent } from "../components/work-agent/InstructionEditByAgent";
 import { AgentAllowedConnectors } from "./agent-detail/AgentAllowedConnectors";
 import { AgentAuditTab } from "./AgentAuditTab";
 import { AgentDirectReports } from "./agent-detail/AgentDirectReports";
@@ -2856,6 +2857,19 @@ export function PromptsTab({
         entryFile={bundle?.entryFile ?? "AGENTS.md"}
         blocked={isDirty}
         onSwitched={() => setBundleDraft(null)}
+      />
+
+      <InstructionEditByAgent
+        agentId={agent.id}
+        agentName={agent.name}
+        companyId={companyId}
+        filePath={selectedOrEntryFile}
+        currentContent={currentContent}
+        onRequested={() => {
+          void queryClient.invalidateQueries({
+            queryKey: queryKeys.agents.instructionCandidates(agent.id),
+          });
+        }}
       />
 
       <div

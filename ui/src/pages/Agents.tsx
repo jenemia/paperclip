@@ -26,6 +26,8 @@ import { OrgChart } from "./OrgChart";
 import { relativeTime, cn, agentRouteRef, agentUrl } from "../lib/utils";
 import type { OrgChartActions } from "../components/OrgChartControls";
 import { AgentsToolbar } from "../components/AgentsToolbar";
+import { WorkTeamsPanel } from "../components/work-agent/WorkTeamsPanel";
+import { WorkAgentDialog } from "../components/work-agent/WorkAgentDialog";
 import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Tooltip as TooltipPrimitive } from "radix-ui";
@@ -255,6 +257,7 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
   }, [builtInAgents, builtInAgentsEnabled]);
   const builtInAgentIds = useMemo(() => new Set(builtInByAgentId.keys()), [builtInByAgentId]);
   const [configureState, setConfigureState] = useState<BuiltInAgentState | null>(null);
+  const [workAgentDialogOpen, setWorkAgentDialogOpen] = useState(false);
 
   const { data: agents, isLoading } = agentsQuery;
   const rosterFilters = useAgentRosterFilters(selectedCompanyId, agents);
@@ -428,6 +431,18 @@ export function Agents({ initialView = "list" }: { initialView?: AgentsView } = 
           hideViewToggle={forceListView} onNewAgent={openNewAgent}
           filters={<AgentRosterFilters {...rosterFilters} count={filtered.length} compact />} />
       </div>
+
+      {effectiveView !== "org" && (
+        <>
+          <div className="flex justify-end">
+            <Button type="button" variant="outline" onClick={() => setWorkAgentDialogOpen(true)}>
+              업무 에이전트 추가
+            </Button>
+          </div>
+          <WorkTeamsPanel />
+          <WorkAgentDialog open={workAgentDialogOpen} onClose={() => setWorkAgentDialogOpen(false)} />
+        </>
+      )}
 
       <div className={cn("min-h-0 space-y-4", effectiveView === "org" && "agents-org-content flex flex-1 flex-col")}>
 

@@ -129,6 +129,7 @@ import { statusCardRoutes } from "./routes/status-cards.js";
 import { recordRoutes } from "./routes/records.js";
 import { coordinationRoutes } from "./routes/coordination.js";
 import { teamsCatalogRoutes } from "./routes/teams-catalog.js";
+import { workTeamRoutes } from "./routes/work-teams.js";
 import { agentRoutes } from "./routes/agents.js";
 import {
   computerFileUploadRoutes,
@@ -862,6 +863,7 @@ export async function createApp(
   api.use(recordRoutes(db, opts.storageService));
   api.use(coordinationRoutes(db, { heartbeat: headlessHeartbeat }));
   api.use(teamsCatalogRoutes(db));
+  api.use(workTeamRoutes(db));
   // The setup-token login session service. The router builds it and hands it
   // back through the callback below, so the shutdown hook can cancel every live
   // session (SR-4).
