@@ -54,6 +54,11 @@ export const THINKING_DIFFICULTY_HINTS: Record<ThinkingDifficulty, string> = {
  * - grok_local: `reasoningEffort` (low|medium|high|xhigh)
  * - opencode_local: `variant` (thinking variant names)
  * - pi_local: `thinking` (off|minimal|low|medium|high|xhigh)
+ * - antigravity_runtime: `effort` (low|medium|high|max). The agy CLI has an
+ *   `--effort` option, but Paperclip runs `agy acp` (ACP), where the level
+ *   travels as the model slug's thought_level suffix. The server therefore
+ *   folds `effort` into the model id (`<family>-<effort>`) unless the slug
+ *   already encodes a level, in which case the slug wins.
  * - kimi_local: `thinkingEffort` is not a documented adapter key, so it is
  *   intentionally not mapped.
  */
@@ -80,6 +85,10 @@ const DIFFICULTY_ADAPTER_CONFIG: Record<
   pi_local: {
     key: "thinking",
     values: { low: "low", medium: "medium", high: "high", max: "xhigh" },
+  },
+  antigravity_runtime: {
+    key: "effort",
+    values: { low: "low", medium: "medium", high: "high", max: "max" },
   },
 };
 
