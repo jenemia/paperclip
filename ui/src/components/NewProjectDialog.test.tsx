@@ -6,7 +6,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import { projectsApi } from "@/api/projects";
 import { instanceSettingsApi } from "../api/instanceSettings";
 import { NewProjectForm } from "./NewProjectDialog";
-vi.mock("@/api/projects", () => ({ projectsApi: { environmentOptions: vi.fn(), gitAuthorizationOptions: vi.fn(), create: vi.fn() } }));
+vi.mock("@/api/projects", () => ({ projectsApi: { environmentOptions: vi.fn(), gitAuthorizationOptions: vi.fn(), create: vi.fn(), hostFolders: vi.fn() } }));
 vi.mock("./ProjectRepositoryInput", () => ({ repositoryOptionsKey: (id: string) => ["repositories", id],
   ProjectRepositoryInput: ({ onChange }: { onChange: (repos: unknown[]) => void }) => <>
     <button type="button" onClick={() => onChange([{ id: "1", fullName: "team/private", url: "https://github.com/team/private", private: true, connections: [] }])}>Choose private repo</button>
@@ -79,5 +79,29 @@ it.each([false, true])("creates a project on a local folder unless host paths ar
     const payload = vi.mocked(projectsApi.create).mock.calls[0]?.[1];
     expect(payload).toMatchObject({ name: "Local project", workspace: { sourceType: "local_path", cwd: "/Users/me/Game", isPrimary: true } });
     expect(payload).not.toHaveProperty("repositoryIds");
+  } finally { await act(async () => root.unmount()); container.remove(); client.clear(); }
+});
+
+it("fills the local folder from the host folder picker", async () => {
+  vi.mocked(projectsApi.environmentOptions).mockResolvedValue({ groups: [], defaultEnvironmentId: null, error: null } as never);
+  vi.mocked(instanceSettingsApi.getExperimental).mockResolvedValue({ enableManagedSandboxOnly: false } as never);
+  vi.mocked(projectsApi.hostFolders).mockImplementation(async (_companyId, path) => path === "/Users/me/Game"
+    ? { path: "/Users/me/Game", parent: "/Users/me", home: "/Users/me", isGitRepo: true, entries: [], truncated: false }
+    : { path: "/Users/me", parent: "/Users", home: "/Users/me", isGitRepo: false, entries: [{ name: "Game", path: "/Users/me/Game", isGitRepo: true }], truncated: false });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const container = document.createElement("div"); document.body.appendChild(container); const root = createRoot(container);
+  const settle = () => act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
+  const button = (text: string) => [...document.querySelectorAll("button")].find(button => button.textContent?.includes(text))!;
+  try {
+    await act(async () => root.render(<QueryClientProvider client={client}><NewProjectForm companyId="company" onClose={vi.fn()} /></QueryClientProvider>));
+    await settle();
+    await act(async () => button("Browse").click());
+    await settle();
+    await act(async () => button("Game").click());
+    await settle();
+    expect(projectsApi.hostFolders).toHaveBeenLastCalledWith("company", "/Users/me/Game");
+    await act(async () => button("Select this folder").click());
+    await settle();
+    expect(document.querySelector<HTMLInputElement>("#project-local-folder")!.value).toBe("/Users/me/Game");
   } finally { await act(async () => root.unmount()); container.remove(); client.clear(); }
 });

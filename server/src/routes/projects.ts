@@ -38,7 +38,8 @@ import { accessService, projectService, logActivity, workspaceOperationService }
 import { badRequest, conflict, forbidden, unprocessable } from "../errors.js";
 import { externalObjectService } from "../services/external-objects.js";
 import { instanceSettingsService } from "../services/instance-settings.js";
-import { assertManagedSandboxAllowsHostWorkspaceCommand, assertManagedSandboxAllowsHostWorkspaceFolder } from "../services/managed-sandbox-host-floor.js";
+import { listHostFolders } from "../services/host-folders.js";
+import { assertManagedSandboxAllowsHostWorkspaceCommand, assertManagedSandboxAllowsHostWorkspaceFolder, managedSandboxFloorActive } from "../services/managed-sandbox-host-floor.js";
 import { assertBoard, assertCompanyAccess, getAccessibleResource, getActorInfo } from "./authz.js";
 import { ensureProjectAccessMember } from "../services/projects.js";
 import {
@@ -447,6 +448,23 @@ export function projectRoutes(db: Db) {
     if (!(await assertProjectReadAllowed(req, res, project))) return;
     const summary = await externalObjectsSvc.getProjectSummary(project.id);
     res.json(summary);
+  });
+
+  // Browse folders on the execution host to pick a project's local folder.
+  // Board operators only: an agent has no business walking the host, and on a
+  // shared instance only the local operator or an instance admin may.
+  router.get("/companies/:companyId/host-folders", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    assertBoard(req);
+    if (req.actor.source !== "local_implicit" && !req.actor.isInstanceAdmin) {
+      throw forbidden("Only the local operator or an instance admin can browse host folders");
+    }
+    if (await managedSandboxFloorActive(instanceSettings)) {
+      throw unprocessable("Host folders are unavailable while every agent runs in the managed sandbox");
+    }
+    const requestedPath = typeof req.query.path === "string" ? req.query.path : undefined;
+    res.json(await listHostFolders(requestedPath, { showHidden: req.query.showHidden === "true" }));
   });
 
   router.get("/companies/:companyId/project-environments", async (req, res) => {

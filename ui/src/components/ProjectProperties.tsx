@@ -11,6 +11,7 @@ import { ProjectGitAuthorization } from "./ProjectGitAuthorization";
 import { ProjectRepositories } from "./ProjectRepositories";
 import { cn, formatDate } from "../lib/utils";
 import { instanceSettingsApi } from "../api/instanceSettings";
+import { HostFolderPickerButton } from "./HostFolderPicker";
 import { projectsApi } from "../api/projects";
 import { secretsApi } from "../api/secrets";
 import { useCompany } from "../context/CompanyContext";
@@ -733,7 +734,7 @@ export function ProjectProperties({ project, repositories, onUpdate, onFieldUpda
                   onChange={(e) => setWorkspaceCwd(e.target.value)}
                   placeholder="/absolute/path/to/workspace"
                 />
-                <ChoosePathButton />
+                {selectedCompanyId ? <HostFolderPickerButton companyId={selectedCompanyId} value={workspaceCwd} onSelect={setWorkspaceCwd} size="xs" /> : <ChoosePathButton />}
               </div>
               <div className="flex items-center gap-2">
                 <Button

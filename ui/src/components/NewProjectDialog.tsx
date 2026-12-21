@@ -16,6 +16,7 @@ import { NativeSelect } from "./ui/select";
 import { Button } from "./ui/button";
 import { ProjectRepositoryInput, repositoryOptionsKey } from "./ProjectRepositoryInput";
 import { ProjectGitConnectionChoice } from "./ProjectGitConnectionChoice";
+import { HostFolderPickerButton } from "./HostFolderPicker";
 import { ConnectionSetupFlow } from "@/features/connections/ConnectionSetupFlow";
 
 export function NewProjectDialog() {
@@ -105,9 +106,12 @@ export function NewProjectForm({ companyId, onClose, onCreated }: { companyId: s
           <ProjectRepositoryInput companyId={companyId} selected={repos} onChange={repos => { setRepos(repos); setGitGrantId(""); }} onConnect={() => setConnecting(true)} disabled={create.isPending || Boolean(cwd)} />
           {!hideHostPaths && <div className="mt-4 space-y-2 pb-3">
             <label htmlFor="project-local-folder" className="text-sm font-medium">Local folder</label>
+            <div className="flex items-center gap-2">
             <input id="project-local-folder" value={localFolder} disabled={create.isPending || repos.length > 0} onChange={event => setLocalFolder(event.target.value)}
               placeholder="/absolute/path/to/project" spellCheck={false} autoComplete="off"
-              className="h-9 w-full rounded-md border border-input bg-transparent px-3 font-mono text-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50" />
+              className="h-9 min-w-0 flex-1 rounded-md border border-input bg-transparent px-3 font-mono text-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50" />
+              <HostFolderPickerButton companyId={companyId} value={localFolder} onSelect={setLocalFolder} disabled={create.isPending || repos.length > 0} />
+            </div>
             {cwdError ? <p role="alert" className="text-xs text-destructive">{cwdError}</p>
               : <p className="text-xs text-muted-foreground">{repos.length > 0 ? "Remove the selected repositories to use a local folder instead." : "Use an existing folder on this machine instead of a repository. Agents work in this folder by default."}</p>}
           </div>}

@@ -9,6 +9,9 @@ import type {
   WorkspaceRuntimeControlTarget,
 } from "@paperclipai/shared";
 import { api, type RequestOptions } from "./client";
+
+export interface HostFolderEntry { name: string; path: string; isGitRepo: boolean }
+export interface HostFolderListing { path: string; parent: string | null; home: string; isGitRepo: boolean; entries: HostFolderEntry[]; truncated: boolean }
 import { sanitizeWorkspaceRuntimeControlTarget } from "./workspace-runtime-control";
 
 function withCompanyScope(path: string, companyId?: string) {
@@ -26,6 +29,8 @@ export const projectsApi = {
     options
       ? api.get<ProjectEnvironmentOptions>(`/companies/${companyId}/project-environments`, options)
       : api.get<ProjectEnvironmentOptions>(`/companies/${companyId}/project-environments`),
+  hostFolders: (companyId: string, path?: string) =>
+    api.get<HostFolderListing>(`/companies/${companyId}/host-folders${path ? `?path=${encodeURIComponent(path)}` : ""}`),
   gitAuthorizationOptions: (companyId: string) => api.get<ProjectGitAuthorization["options"]>(`/companies/${companyId}/project-git-authorizations`),
   gitAuthorization: (id: string) => api.get<ProjectGitAuthorization>(projectPath(id, undefined, "/git-authorization")),
   setGitAuthorization: (id: string, grantId: string | null) => api.put<ProjectGitAuthorization>(projectPath(id, undefined, "/git-authorization"), { grantId }),
