@@ -5,6 +5,7 @@ import { X } from "lucide-react";
 import { useDialog } from "../context/DialogContext";
 import { useCompany } from "../context/CompanyContext";
 import { projectsApi } from "../api/projects";
+import { instanceSettingsApi } from "../api/instanceSettings";
 import { describeError } from "../api/errors";
 import { queryKeys } from "../lib/queryKeys";
 import { trackRecentProject } from "../lib/recent-projects";
@@ -32,6 +33,7 @@ export function NewProjectForm({ companyId, onClose, onCreated }: { companyId: s
   const [repos, setRepos] = useState<ProjectRepository[]>([]);
   const [gitGrantId, setGitGrantId] = useState("");
   const [connecting, setConnecting] = useState(false);
+  const [localFolder, setLocalFolder] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const [selectedEnvironmentId, setSelectedEnvironmentId] = useState<string | null>(null);
   const environments = useQuery({ queryKey: queryKeys.projects.environments(companyId), queryFn: () => projectsApi.environmentOptions(companyId), gcTime: 0 });
@@ -43,10 +45,17 @@ export function NewProjectForm({ companyId, onClose, onCreated }: { companyId: s
   const selectedGroup = groupOf(environmentId);
   const environmentReady = Boolean(environmentView.kind !== "error" && options && (!options.error || selectedGroup) && (!options.groups.length || selectedGroup));
 
+  // A local folder is an absolute path on the execution host. Fail closed while the
+  // policy is unknown, and hide it under the managed-sandbox-only policy.
+  const { data: experimentalSettings } = useQuery({ queryKey: queryKeys.instance.experimentalSettings, queryFn: () => instanceSettingsApi.getExperimental() });
+  const hideHostPaths = experimentalSettings === undefined || experimentalSettings.enableManagedSandboxOnly === true;
+  const cwd = hideHostPaths ? "" : localFolder.trim();
+  const cwdError = cwd && !(cwd.startsWith("/") || /^[A-Za-z]:[\\/]/.test(cwd)) ? "Local folder must be a full absolute path." : null;
+
   const needsGitConsent = selectedGroup?.requiresGitAuthorization === true && repos.some(repo => repo.private);
-  const ready = environmentReady && (!needsGitConsent || Boolean(gitGrantId));
+  const ready = environmentReady && (!needsGitConsent || Boolean(gitGrantId)) && !cwdError;
   const create = useMutation({
-    mutationFn: () => projectsApi.create(companyId, { name: name.trim(), color, status: "planned", repositoryIds: repos.map((repo) => repo.id), ...(needsGitConsent ? { gitAuthorizationGrantId: gitGrantId } : {}), ...(selectedGroup ? { environmentId, expectedStorageProviderPluginId: selectedGroup.storageProviderPluginId } : {}) }),
+    mutationFn: () => projectsApi.create(companyId, { name: name.trim(), color, status: "planned", ...(cwd ? { workspace: { sourceType: "local_path", cwd, isPrimary: true } } : { repositoryIds: repos.map((repo) => repo.id) }), ...(needsGitConsent ? { gitAuthorizationGrantId: gitGrantId } : {}), ...(selectedGroup ? { environmentId, expectedStorageProviderPluginId: selectedGroup.storageProviderPluginId } : {}) }),
     onSuccess: async (project) => {
       trackRecentProject(project.id, companyId);
       void client.invalidateQueries({ queryKey: queryKeys.projects.all(companyId) });
@@ -93,7 +102,15 @@ export function NewProjectForm({ companyId, onClose, onCreated }: { companyId: s
           {environmentView.kind === "error" && <QueryErrorState error={environmentView.error} size="inline" action="load project environments"
             className="mb-3" onRetry={environmentView.retry} retrying={environmentView.isFetching} />}
           {options?.error && !selectedGroup && <p role="alert" className="mb-3 text-sm text-destructive">{options.error}</p>}
-          <ProjectRepositoryInput companyId={companyId} selected={repos} onChange={repos => { setRepos(repos); setGitGrantId(""); }} onConnect={() => setConnecting(true)} disabled={create.isPending} />
+          <ProjectRepositoryInput companyId={companyId} selected={repos} onChange={repos => { setRepos(repos); setGitGrantId(""); }} onConnect={() => setConnecting(true)} disabled={create.isPending || Boolean(cwd)} />
+          {!hideHostPaths && <div className="mt-4 space-y-2 pb-3">
+            <label htmlFor="project-local-folder" className="text-sm font-medium">Local folder</label>
+            <input id="project-local-folder" value={localFolder} disabled={create.isPending || repos.length > 0} onChange={event => setLocalFolder(event.target.value)}
+              placeholder="/absolute/path/to/project" spellCheck={false} autoComplete="off"
+              className="h-9 w-full rounded-md border border-input bg-transparent px-3 font-mono text-xs outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring disabled:opacity-50" />
+            {cwdError ? <p role="alert" className="text-xs text-destructive">{cwdError}</p>
+              : <p className="text-xs text-muted-foreground">{repos.length > 0 ? "Remove the selected repositories to use a local folder instead." : "Use an existing folder on this machine instead of a repository. Agents work in this folder by default."}</p>}
+          </div>}
           {needsGitConsent && <div className="py-4"><ProjectGitConnectionChoice companyId={companyId} value={gitGrantId} onChange={setGitGrantId} onConnect={() => setConnecting(true)}
             repositoryIds={repos.filter(repo => repo.private).map(repo => repo.id)} disabled={create.isPending} /></div>}
         </div>
