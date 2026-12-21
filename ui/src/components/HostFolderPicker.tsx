@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowUp, Folder, FolderGit2, Home } from "lucide-react";
 import { projectsApi } from "../api/projects";
@@ -25,6 +25,8 @@ export function HostFolderPickerDialog({ companyId, initialPath, onSelect, onClo
     retry: false,
   });
   const data = listing.data;
+  // Show where the listing actually is (home when no path was given, or a resolved path).
+  useEffect(() => { if (data?.path) setTyped(data.path); }, [data?.path]);
   const go = (path: string | undefined) => { setCurrent(path); setTyped(path ?? ""); };
 
   return <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
@@ -47,13 +49,13 @@ export function HostFolderPickerDialog({ companyId, initialPath, onSelect, onClo
           <button key={entry.path} type="button" role="option" aria-selected={false} onClick={() => go(entry.path)}
             className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-sm hover:bg-accent/50">
             {entry.isGitRepo ? <FolderGit2 className="size-4 shrink-0 text-muted-foreground" /> : <Folder className="size-4 shrink-0 text-muted-foreground" />}
-            <span className="truncate">{entry.name}</span>
+            <span className="truncate" data-no-translate>{entry.name}</span>
           </button>
         ))}
         {data?.truncated && <p className="p-3 text-xs text-muted-foreground">Only the first 1000 folders are shown.</p>}
       </div>
       <DialogFooter className="items-center gap-2 sm:justify-between">
-        <span className="min-w-0 truncate font-mono text-xs text-muted-foreground">{data?.path}</span>
+        <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" data-no-translate>{data?.path}</span>
         <div className="flex shrink-0 gap-2">
           <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>
           <Button type="button" disabled={!data} onClick={() => { if (data) { onSelect(data.path); onClose(); } }}>Select this folder</Button>
