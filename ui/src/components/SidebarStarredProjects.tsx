@@ -9,7 +9,7 @@ import { SIDEBAR_SCROLL_RESET_STATE } from "../lib/navigation-scroll";
 import { cn, projectRouteRef } from "../lib/utils";
 import {
   isStarred,
-  starredResourceIds,
+  resourceMembershipState,
   useResourceMembershipMutation,
   useResourceMemberships,
 } from "../hooks/useResourceMemberships";
@@ -33,11 +33,10 @@ const STAR_ROW_REVEAL =
   "opacity-0 transition-opacity group-hover/starred-project:opacity-100 group-focus-within/starred-project:opacity-100";
 
 /**
- * Compact starred-project children rendered directly below the top-level
- * `Projects` nav row in the streamlined sidebar. Starring/unstarring itself
- * happens from browse/detail surfaces; here we only ever *remove* a star
- * (plus the existing leave affordance). Archived projects are filtered out
- * server-side, so a stale star never resurrects a hidden project.
+ * Compact project children rendered directly below the top-level `Projects`
+ * nav row in the streamlined sidebar so users can jump straight into any
+ * project without navigating through the `/projects` index first. Starred
+ * projects appear at the top; archived projects are filtered out server-side.
  */
 export function SidebarStarredProjects() {
   const { selectedCompanyId } = useCompany();
@@ -55,25 +54,25 @@ export function SidebarStarredProjects() {
   const projectMatch = location.pathname.match(/^\/(?:[^/]+\/)?projects\/([^/]+)/);
   const activeProjectRef = projectMatch?.[1] ?? null;
 
-  const starredProjects = useMemo(() => {
-    if (!membershipsQuery.isSuccess) return [];
-    const starredIds = new Set(starredResourceIds(membershipsQuery.data, "project"));
-    if (starredIds.size === 0) return [];
-    const byId = new Map((projects ?? []).map((project: Project) => [project.id, project]));
-    return Array.from(starredIds)
-      .map((id) => byId.get(id))
-      .filter((project): project is Project => !!project)
-      .sort((left, right) =>
-        left.name.localeCompare(right.name, undefined, { sensitivity: "base" }),
-      );
+  const visibleProjects = useMemo(() => {
+    const list = (projects ?? []).filter((project: Project) => {
+      if (!membershipsQuery.isSuccess) return true;
+      return resourceMembershipState(membershipsQuery.data, "project", project.id) !== "left";
+    });
+    return [...list].sort((left, right) => {
+      const leftStarred = membershipsQuery.isSuccess && isStarred(membershipsQuery.data, "project", left.id);
+      const rightStarred = membershipsQuery.isSuccess && isStarred(membershipsQuery.data, "project", right.id);
+      if (leftStarred !== rightStarred) return leftStarred ? -1 : 1;
+      return left.name.localeCompare(right.name, undefined, { sensitivity: "base" });
+    });
   }, [membershipsQuery.data, membershipsQuery.isSuccess, projects]);
 
-  const unstar = useCallback(
-    (project: Project) => membershipMutation.mutate({
+  const toggleStar = useCallback(
+    (project: Project, nextStarred: boolean) => membershipMutation.mutate({
       resourceType: "project",
       resourceId: project.id,
       resourceName: project.name,
-      starred: false,
+      starred: nextStarred,
     }),
     [membershipMutation],
   );
@@ -94,23 +93,20 @@ export function SidebarStarredProjects() {
     [membershipMutation.isPending, membershipMutation.variables],
   );
 
-  // Don't render anything until memberships load — no skeleton flash in the nav.
-  if (!membershipsQuery.isSuccess) return null;
-
-  // Empty starred groups should not add a placeholder row or extra sidebar spacing.
-  if (starredProjects.length === 0) {
+  // Empty project lists should not add a placeholder row or extra sidebar spacing.
+  if (visibleProjects.length === 0) {
     return null;
   }
 
   return (
-    <div className="flex flex-col gap-0.5" aria-label="Starred projects">
-      {starredProjects.map((project) => {
+    <div className="flex flex-col gap-0.5" aria-label="Projects">
+      {visibleProjects.map((project) => {
         const routeRef = projectRouteRef(project);
         const isActive = activeProjectRef === routeRef || activeProjectRef === project.id;
         const pending = pendingFor(project);
-        const unstarPending = pending && membershipMutation.variables?.starred === false;
+        const starPending = pending && typeof membershipMutation.variables?.starred === "boolean";
         const leavePending = pending && membershipMutation.variables?.state === "left";
-        const starred = isStarred(membershipsQuery.data, "project", project.id);
+        const starred = membershipsQuery.isSuccess && isStarred(membershipsQuery.data, "project", project.id);
 
         const link = (
           <NavLink
@@ -128,7 +124,7 @@ export function SidebarStarredProjects() {
             )}
           >
             <ProjectTile color={project.color ?? null} icon={project.icon ?? null} size="xs" />
-            <span className="flex-1 truncate">{project.name}</span>
+            <span className="flex-1 truncate" data-no-translate>{project.name}</span>
             {project.visibility === "private" ? <Lock className="size-3.5 shrink-0 text-muted-foreground" aria-label="Private project" /> : null}
             {project.pauseReason === "budget" ? (
               <BudgetSidebarMarker title="Project paused by budget" />
@@ -141,15 +137,15 @@ export function SidebarStarredProjects() {
             {link}
 
             {!isMobile ? (
-              // Desktop: quiet inline unstar revealed on hover/focus.
+              // Desktop: quiet inline star toggle revealed on hover/focus.
               <span className="absolute right-3 top-1/2 -translate-y-1/2">
                 <StarToggle
                   size="row"
                   quiet
                   starred={starred}
-                  pending={unstarPending}
+                  pending={starPending}
                   resourceName={project.name}
-                  onToggle={() => unstar(project)}
+                  onToggle={(nextStarred) => toggleStar(project, nextStarred)}
                   revealClassName={STAR_ROW_REVEAL}
                 />
               </span>
@@ -172,16 +168,23 @@ export function SidebarStarredProjects() {
                   <DropdownMenuItem
                     onClick={() => {
                       if (pending) return;
-                      unstar(project);
+                      toggleStar(project, !starred);
                     }}
                     disabled={pending}
                   >
-                    {unstarPending ? (
+                    {starPending ? (
                       <Loader2 className="size-4 motion-safe:animate-spin" />
                     ) : (
-                      <Star className={uiStyle("size-4 fill-amber-500 text-amber-500", "size-4 fill-current text-warning")} />
+                      <Star
+                        className={cn(
+                          "size-4",
+                          starred
+                            ? uiStyle("fill-amber-500 text-amber-500", "fill-current text-warning")
+                            : "text-muted-foreground",
+                        )}
+                      />
                     )}
-                    <span>Remove from starred</span>
+                    <span>{starred ? "Remove from starred" : "Add to starred"}</span>
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem

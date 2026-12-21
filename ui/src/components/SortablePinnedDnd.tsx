@@ -4,7 +4,8 @@ import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, v
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, PinOff } from "lucide-react";
 import type { Project } from "@paperclipai/shared";
-import { cn } from "@/lib/utils";
+import { cn, projectRouteRef } from "@/lib/utils";
+import { ProjectTile } from "./ProjectTile";
 import { RecentTaskNavItem } from "./RecentTaskNavItem";
 import { SidebarNavItem } from "./SidebarNavItem";
 import { SidebarProjectTasks } from "./SidebarProjectTasks";
@@ -97,7 +98,7 @@ export function SortablePinnedDndList({
   );
 }
 
-function PinnedItem({ item, userId, onUnpin }: { item: PinnedNavigationItem; userId?: string | null; onUnpin: (key: string) => void }) {
+function PinnedItem({ item, projects, userId, onUnpin }: { item: PinnedNavigationItem; projects?: readonly Project[]; userId?: string | null; onUnpin: (key: string) => void }) {
   const rowClassName = "design-sidebar-item design-sidebar-pinned-item";
   const row = (primary: ReactNode, handle: ReactNode) => <div className="design-sidebar-pinned-row relative">
     {primary}
@@ -114,16 +115,36 @@ function PinnedItem({ item, userId, onUnpin }: { item: PinnedNavigationItem; use
           renderRow={toggle => row(toggle, handle)} />;
       }
       const link = { to: item.to, label: item.label, iconNode: item.icon, className: rowClassName };
-      return row(item.task ? <RecentTaskNavItem {...link} task={item.task} /> : <SidebarNavItem {...link} />, handle);
+      const primaryRow = row(item.task ? <RecentTaskNavItem {...link} task={item.task} /> : <SidebarNavItem {...link} />, handle);
+      if (item.to === "/projects" && projects && projects.length > 0) {
+        const sortedProjects = [...projects].sort((left, right) =>
+          left.name.localeCompare(right.name, undefined, { sensitivity: "base" }),
+        );
+        return <div className="flex flex-col gap-0.5">
+          {primaryRow}
+          <div className="flex flex-col gap-0.5 ps-4" aria-label="Projects" data-no-translate>
+            {sortedProjects.map(project => (
+              <SidebarNavItem
+                key={project.id}
+                to={`/projects/${projectRouteRef(project)}/issues`}
+                label={project.name}
+                iconNode={<ProjectTile color={project.color ?? null} icon={project.icon ?? null} size="xs" />}
+                className="design-sidebar-item"
+              />
+            ))}
+          </div>
+        </div>;
+      }
+      return primaryRow;
     }}
   </SortablePinnedDndRow>;
 }
 
 /** Mounted inside the already-lazy CoordinatorSidebar so rows never remount on hover/focus. */
-export function PinnedNavigationList({ items, userId, onReorder, onUnpin }: {
-  items: PinnedNavigationItem[]; userId?: string | null; onReorder: (keys: string[]) => void; onUnpin: (key: string) => void;
+export function PinnedNavigationList({ items, projects, userId, onReorder, onUnpin }: {
+  items: PinnedNavigationItem[]; projects?: readonly Project[]; userId?: string | null; onReorder: (keys: string[]) => void; onUnpin: (key: string) => void;
 }) {
   return <SortablePinnedDndList keys={items.map(item => item.key)} onReorder={onReorder}>
-    {items.map(item => <PinnedItem key={item.key} item={item} userId={userId} onUnpin={onUnpin} />)}
+    {items.map(item => <PinnedItem key={item.key} item={item} projects={projects} userId={userId} onUnpin={onUnpin} />)}
   </SortablePinnedDndList>;
 }
