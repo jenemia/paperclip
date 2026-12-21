@@ -1,3 +1,5 @@
+import { existsSync } from "node:fs";
+import os from "node:os";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -334,6 +336,18 @@ async function commandIsResolvable(
   return (await findCommandOnPath(token, pathValue, resolveConfigPathExt(input?.config))) !== null;
 }
 
+/**
+ * Fork: when the ACP command is the Antigravity CLI (`agy`), return the path of
+ * its host OAuth login file if present. agy stores it under
+ * `~/.gemini/antigravity-cli/antigravity-oauth-token`.
+ */
+export function hostAntigravityCliLoginPath(command: string, home: string = os.homedir()): string | null {
+  const token = firstShellToken(command);
+  if (!token || path.basename(token).replace(/\.exe$/i, "") !== "agy") return null;
+  const loginPath = path.join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token");
+  return existsSync(loginPath) ? loginPath : null;
+}
+
 function resolveGeminiAcpCommand(config: Record<string, unknown>): string {
   const configured = firstNonEmptyString(config.agentCommand, config.acpAgentCommand);
   if (configured) return configured;
@@ -457,7 +471,18 @@ export async function testGeminiAcpEnvironment(
   const hostGeminiApiKey = considerHostEnv ? process.env.GEMINI_API_KEY : undefined;
   const configGoogleApiKey = envConfig.GOOGLE_API_KEY;
   const hostGoogleApiKey = considerHostEnv ? process.env.GOOGLE_API_KEY : undefined;
-  if (
+  // Fork: Google Antigravity CLI (`agy acp`) keeps its own host login, separate
+  // from Gemini CLI credentials. Running agy directly through this ACP lane uses
+  // that login, so treat it as configured credentials.
+  const agyLoginPath = !targetIsRemote ? hostAntigravityCliLoginPath(command) : null;
+  if (agyLoginPath) {
+    checks.push({
+      code: "gemini_acp_credentials_detected",
+      level: "info",
+      message: "Antigravity CLI (agy) login is available for ACP authentication.",
+      detail: `Detected ${agyLoginPath}.`,
+    });
+  } else if (
     isNonEmpty(configGeminiApiKey) ||
     isNonEmpty(hostGeminiApiKey) ||
     isNonEmpty(configGoogleApiKey) ||

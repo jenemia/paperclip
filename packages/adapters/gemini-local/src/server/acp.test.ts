@@ -819,3 +819,24 @@ describe("gemini_local ACP lane", () => {
     );
   });
 });
+
+describe("hostAntigravityCliLoginPath (fork)", () => {
+  it("finds the agy login only for an agy command", async () => {
+    const { hostAntigravityCliLoginPath } = await import("./acp.js");
+    const nodeFs = await import("node:fs");
+    const nodeOs = await import("node:os");
+    const nodePath = await import("node:path");
+    const home = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "agy-home-"));
+    try {
+      expect(hostAntigravityCliLoginPath("/usr/local/bin/agy acp", home)).toBeNull();
+      const dir = nodePath.join(home, ".gemini", "antigravity-cli");
+      nodeFs.mkdirSync(dir, { recursive: true });
+      nodeFs.writeFileSync(nodePath.join(dir, "antigravity-oauth-token"), "x");
+      expect(hostAntigravityCliLoginPath("/usr/local/bin/agy acp", home)).toBe(nodePath.join(dir, "antigravity-oauth-token"));
+      expect(hostAntigravityCliLoginPath("agy acp", home)).not.toBeNull();
+      expect(hostAntigravityCliLoginPath("gemini --acp", home)).toBeNull();
+    } finally {
+      nodeFs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
