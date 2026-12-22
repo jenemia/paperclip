@@ -45,6 +45,7 @@ import { useHiddenSettings } from "../hooks/useHiddenSettings";
 import { usePageContentReady } from "../hooks/usePageContentReady";
 import { costsByAgentModelQueryOptions, costsByAgentQueryOptions } from "../lib/costs-queries";
 import { retainQuotaWindows } from "../lib/quota-refresh";
+import { extractSubscriptionQuotaSummary, formatSubscriptionQuotaCompact } from "../lib/subscription-quota";
 import { costReportQueryCompanyId, queryKeys } from "../lib/queryKeys";
 import { billingTypeDisplayName, cn, formatCents, formatTokens, providerDisplayName } from "../lib/utils";
 import { Button } from "@/components/ui/button";
@@ -595,7 +596,7 @@ export function Costs({
   const { data: windowData, error: windowError } = useQuery({
     queryKey: queryKeys.usageWindowSpend(companyId),
     queryFn: ({ signal }) => costsApi.windowSpend(companyId, { signal }),
-    enabled: !!selectedCompanyId && activeMainTab === "providers",
+    enabled: !!selectedCompanyId && (activeMainTab === "providers" || activeMainTab === "overview"),
     refetchInterval: 30_000,
     staleTime: 10_000,
   });
@@ -607,7 +608,7 @@ export function Costs({
       previous as ProviderQuotaResult[] | undefined,
       incoming as ProviderQuotaResult[],
     ),
-    enabled: !!selectedCompanyId && activeMainTab === "providers",
+    enabled: !!selectedCompanyId && (activeMainTab === "providers" || activeMainTab === "overview"),
     refetchInterval: 300_000,
     staleTime: 60_000,
   });
@@ -1088,12 +1089,27 @@ export function Costs({
                                           </div>
                                         </div>
                                         <div className="text-right tabular-nums">
-                                          <CostAmount
-                                            costCents={modelRow.costCents}
-                                            eventCount={modelRow.eventCount}
-                                            estimatedEventCount={modelRow.estimatedEventCount}
-                                            suffix={<span className="ml-1 font-normal text-muted-foreground">({sharePct}%)</span>}
-                                          />
+                                          {(() => {
+                                            const modelQuota = modelRow.billingType !== "metered_api"
+                                              ? extractSubscriptionQuotaSummary(quotaData, modelRow.provider)
+                                              : null;
+                                            const compact = formatSubscriptionQuotaCompact(modelQuota?.ok ? modelQuota : null);
+                                            if (compact) {
+                                              return (
+                                                <div className="font-medium text-foreground" data-no-translate>
+                                                  {compact}
+                                                </div>
+                                              );
+                                            }
+                                            return (
+                                              <CostAmount
+                                                costCents={modelRow.costCents}
+                                                eventCount={modelRow.eventCount}
+                                                estimatedEventCount={modelRow.estimatedEventCount}
+                                                suffix={<span className="ml-1 font-normal text-muted-foreground">({sharePct}%)</span>}
+                                              />
+                                            );
+                                          })()}
                                           <div className="text-muted-foreground">
                                             {formatTokens(modelRow.inputTokens + modelRow.cachedInputTokens + modelRow.outputTokens)} tok
                                           </div>

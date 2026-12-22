@@ -40,6 +40,12 @@ import { stopFailedNativeRun } from "../lib/native-run-stop";
 import { ApiError } from "../api/client";
 import { activityApi } from "../api/activity";
 import { accessApi } from "../api/access";
+import { costsApi } from "../api/costs";
+import {
+  extractSubscriptionQuotaSummary,
+  formatSubscriptionQuotaCompact,
+  providerForAdapterType,
+} from "../lib/subscription-quota";
 import { issuesApi } from "../api/issues";
 import { usePanel } from "../context/PanelContext";
 import { useSidebar } from "../context/SidebarContext";
@@ -1668,6 +1674,20 @@ export function AgentOverview({
   };
   const runsThisWeek = countSince(runs, weekAgo, AGENT_DETAIL_HEARTBEATS_LIMIT);
   const recentFailures = countSince(runs, twoDaysAgo, AGENT_DETAIL_HEARTBEATS_LIMIT, (run) => run.status === "failed");
+  const subscriptionProvider = providerForAdapterType(agent.adapterType);
+  const quotaWindowsQuery = useQuery({
+    queryKey: queryKeys.usageQuotaWindows(agent.companyId),
+    queryFn: ({ signal }) => costsApi.quotaWindows(agent.companyId, { signal }),
+    enabled: Boolean(agent.companyId) && Boolean(subscriptionProvider),
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  const subscriptionSummary = useMemo(
+    () => extractSubscriptionQuotaSummary(quotaWindowsQuery.data, subscriptionProvider),
+    [quotaWindowsQuery.data, subscriptionProvider],
+  );
+  const subscriptionCompact = formatSubscriptionQuotaCompact(subscriptionSummary?.ok ? subscriptionSummary : null);
   const budget = agent.budgetMonthlyCents ?? 0;
   const spent = agent.spentMonthlyCents ?? 0;
   const budgetPercent = budget > 0 ? Math.round((spent / budget) * 100) : null;
@@ -1689,10 +1709,10 @@ export function AgentOverview({
           to={agentDetailHref(agentRef, "runs")}
         />
         <AgentMetricTile
-          icon={ReceiptText}
-          value={formatCents(spent)}
-          label="Costs"
-          description="Month to date"
+          icon={subscriptionCompact ? Gauge : ReceiptText}
+          value={subscriptionCompact ? <span data-no-translate>{subscriptionCompact}</span> : formatCents(spent)}
+          label={subscriptionCompact ? "구독 사용량" : "Costs"}
+          description={subscriptionCompact && subscriptionSummary ? `${subscriptionSummary.providerLabel} 구독 한도` : "Month to date"}
           to={agentDetailHref(agentRef, "costs")}
         />
         <AgentMetricTile

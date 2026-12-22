@@ -337,6 +337,35 @@ export async function fetchCompanyQuotaWindows(db: Db, companyId: string, userId
 }
 
 const QUOTA_PROVIDER_TIMEOUT_MS = 20_000;
+const LOCAL_CLI_QUOTA_TTL_MS = 60_000;
+let localCliQuotaCache: {
+  expiresAt: number;
+  promise: Promise<ProviderQuotaResult[]>;
+} | null = null;
+
+export async function fetchLocalCliQuotaWindows(): Promise<ProviderQuotaResult[]> {
+  const now = Date.now();
+  if (localCliQuotaCache && now < localCliQuotaCache.expiresAt) {
+    return localCliQuotaCache.promise;
+  }
+  const promise = fetchAllQuotaWindows().then((results) => {
+    const anyOk = results.some((entry) => entry.ok && entry.windows.length > 0);
+    if (localCliQuotaCache?.promise === promise) {
+      localCliQuotaCache.expiresAt = Date.now() + (anyOk ? LOCAL_CLI_QUOTA_TTL_MS : QUOTA_ERROR_TTL_MS);
+    }
+    return results;
+  }).catch((error) => {
+    if (localCliQuotaCache?.promise === promise) {
+      localCliQuotaCache = null;
+    }
+    throw error;
+  });
+  localCliQuotaCache = {
+    expiresAt: now + LOCAL_CLI_QUOTA_TTL_MS,
+    promise,
+  };
+  return promise;
+}
 
 function providerSlugForAdapterType(type: string): string {
   switch (type) {

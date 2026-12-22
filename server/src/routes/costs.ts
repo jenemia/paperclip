@@ -28,7 +28,7 @@ import { validate } from "../middleware/validate.js";
 import { budgetService, costService, financeService, companyService, agentService, issueService, heartbeatService, accessService } from "../services/index.js";
 import { tryEmptyBudgetOverviewFastPath } from "../services/budget-overview-fast-path.js";
 import { assertBoard, assertCompanyAccess, getAccessibleResource, getActorInfo } from "./authz.js";
-import { fetchCompanyQuotaWindows } from "../services/quota-windows.js";
+import { fetchCompanyQuotaWindows, fetchLocalCliQuotaWindows } from "../services/quota-windows.js";
 import { attentionHandledDetails, attentionHandledFor } from "../services/attention-receipts.js";
 import { badRequest, forbidden } from "../errors.js";
 import type { PluginWorkerManager } from "../services/plugin-worker-manager.js";
@@ -412,8 +412,26 @@ export function costRoutes(
       res.status(404).json({ error: "Company not found" });
       return;
     }
-    const results = await fetchCompanyQuotaWindows(db, companyId, getActorInfo(req).actorId);
-    res.json(results);
+    const managedResults = await fetchCompanyQuotaWindows(db, companyId, getActorInfo(req).actorId);
+    const hasUnconnected = managedResults.some((item) => item.accountKey?.startsWith("unconnected:") || !item.ok);
+    if (!hasUnconnected) {
+      res.json(managedResults);
+      return;
+    }
+    const localResults = await fetchLocalCliQuotaWindows();
+    const localByProvider = new Map(localResults.filter((item) => item.ok).map((item) => [item.provider, item]));
+    const merged = managedResults.map((item) => {
+      if (!item.ok && localByProvider.has(item.provider)) {
+        return localByProvider.get(item.provider)!;
+      }
+      return item;
+    });
+    for (const [provider, local] of localByProvider) {
+      if (!merged.some((item) => item.provider === provider)) {
+        merged.push(local);
+      }
+    }
+    res.json(merged);
   });
 
   router.get("/companies/:companyId/budgets/overview", async (req, res) => {

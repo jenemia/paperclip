@@ -16,6 +16,6 @@ export function AgentAuditTab({
 }) {
   if (section === "activity") return <AuditFeed companyId={companyId} lockedAgentId={agent.id} hideHeader />;
   if (section === "runs") return <AuditRuns companyId={companyId} lockedAgentId={agent.id} hideHeader />;
-  if (section === "costs") return <AgentCostsPanel agentId={agent.id} agentName={agent.name} companyId={companyId} />;
+  if (section === "costs") return <AgentCostsPanel agentId={agent.id} agentName={agent.name} companyId={companyId} adapterType={agent.adapterType} />;
   return <AgentBudgetsPanel agent={agent} companyId={companyId} />;
 }

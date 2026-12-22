@@ -553,7 +553,7 @@ export async function getQuotaWindows(): Promise<ProviderQuotaResult> {
 
   const authStatus = await readClaudeAuthStatus();
   const authDescription = describeClaudeSubscriptionAuth(authStatus);
-  const token = await readClaudeToken();
+  const token = await readClaudeToken({ allowKeychain: true });
 
   const errors: string[] = [];
 
