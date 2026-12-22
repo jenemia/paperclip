@@ -63,6 +63,36 @@ const inboxFolders: ReadonlyArray<{ value: "needs" | "waiting" | "history"; labe
   { value: "history", label: "History", description: "Look back at past decisions and see what happened to failed runs." },
 ];
 
+type InboxCategoryFilter = "all" | "question" | "approval" | "review";
+
+const INBOX_CATEGORY_FILTERS: ReadonlyArray<{ value: InboxCategoryFilter; label: string }> = [
+  { value: "all", label: "전체" },
+  { value: "question", label: "질문" },
+  { value: "approval", label: "승인" },
+  { value: "review", label: "검토" },
+];
+
+function matchesInboxCategory(item: AttentionItem, category: InboxCategoryFilter): boolean {
+  if (category === "all") return true;
+  if (category === "question") {
+    return item.sourceKind === "issue_thread_interaction"
+      && (item.detail?.kind === "questions" || item.interaction?.kind === "ask_user_questions");
+  }
+  if (category === "approval") {
+    return item.sourceKind === "approval"
+      || item.sourceKind === "decision"
+      || (item.sourceKind === "issue_thread_interaction" && (
+        item.detail?.kind === "plan_approval"
+        || item.interaction?.kind === "request_confirmation"
+        || item.interaction?.kind === "request_checkbox_confirmation"
+        || item.interaction?.kind === "request_decision_view"
+      ));
+  }
+  return item.sourceKind === "review"
+    || item.sourceKind === "productivity_review"
+    || attentionCardType(item) === "review_task";
+}
+
 /** Rule 7: a card that cannot answer inline links to the exact control, named by its verb. */
 function openLabel(item: AttentionItem) {
   return (item.decisionVerbs ?? []).find((verb) => verb.id === "open_recovery" || verb.id === "inspect")?.label ?? "Open to review";
@@ -433,10 +463,30 @@ export function CoordinatorNeedsYou() {
       return settlingIds.has(key) || (!receipts.has(key) && !locallyHidden);
     }).map(([, item]) => item);
   }, [obligations, archivedView, restoredItems, settling, settlingIds, recentItems, savedIds, feed.dataUpdatedAt]);
-  const filtered = useMemo(() => pendingItems.filter((item) => {
+  const [categoryFilter, setCategoryFilter] = useState<InboxCategoryFilter>("all");
+  const baseFiltered = useMemo(() => pendingItems.filter((item) => {
     if (forUserId && coordinatorAudienceKey(item) !== `user:${forUserId}`) return false;
     return inboxCardMatchesFilters(obligations, item, { query, agentId: agentFilter, agentName: agentMap.get(agentFilter)?.name, projectId: projectFilter });
   }).sort((a, b) => Date.parse(b.activityAt) - Date.parse(a.activityAt)), [pendingItems, obligations, agentFilter, projectFilter, forUserId, query, agentMap]);
+  const categoryCounts = useMemo(() => {
+    const counts: Record<InboxCategoryFilter, number> = {
+      all: baseFiltered.length,
+      question: 0,
+      approval: 0,
+      review: 0,
+    };
+    for (const item of baseFiltered) {
+      if (matchesInboxCategory(item, "question")) counts.question += 1;
+      if (matchesInboxCategory(item, "approval")) counts.approval += 1;
+      if (matchesInboxCategory(item, "review")) counts.review += 1;
+    }
+    return counts;
+  }, [baseFiltered]);
+  const filtered = useMemo(() => (
+    categoryFilter === "all" || waitingOpen || archivedView
+      ? baseFiltered
+      : baseFiltered.filter((item) => matchesInboxCategory(item, categoryFilter))
+  ), [baseFiltered, categoryFilter, waitingOpen, archivedView]);
   // Stale cards go to the collapsed group at the bottom of each view (Rule 10).
   // The Archived view keeps stale cards in place with their chip, and puts
   // snoozed cards in their own group (plan §3).
@@ -802,6 +852,28 @@ export function CoordinatorNeedsYou() {
   if (historyOpen) return <section className="coordinator-needs-you w-full space-y-6" aria-label="Decision history" data-coordinator-decision-history>
     <DecisionHistoryPanel companyId={selectedCompanyId} agents={agentQuery.data ?? []} userLabelMap={userLabelMap} onReadyChange={handleHistoryReadyChange} afterControls={<>
       {folders}
+    {!waitingOpen && !historyOpen && !archivedView ? (
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Request categories" data-no-translate>
+        {INBOX_CATEGORY_FILTERS.map(({ value, label }) => {
+          const selected = categoryFilter === value;
+          const count = categoryCounts[value];
+          return (
+            <Button
+              key={value}
+              type="button"
+              size="sm"
+              variant={selected ? "secondary" : "ghost"}
+              aria-pressed={selected}
+              onClick={() => setCategoryFilter(value)}
+              className="h-7 gap-1.5 px-2.5 text-xs"
+            >
+              <span>{label}</span>
+              {count > 0 ? <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">{count}</Badge> : null}
+            </Button>
+          );
+        })}
+      </div>
+    ) : null}
       {receipts.length > 0 && <section className="space-y-3"><h2>Updates</h2>{receipts.map(entry => <NeedsYouReceiptCard key={entry.id} receipt={entry} userLabelMap={userLabelMap}
           onDismiss={receiptActions.dismiss} dismissing={receiptActions.dismissingId === entry.id} />)}</section>}
       <h1 className="text-2xl font-medium">Decision history</h1>
@@ -861,6 +933,28 @@ export function CoordinatorNeedsYou() {
       </div>
     </div>
     {folders}
+    {!waitingOpen && !historyOpen && !archivedView ? (
+      <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Request categories" data-no-translate>
+        {INBOX_CATEGORY_FILTERS.map(({ value, label }) => {
+          const selected = categoryFilter === value;
+          const count = categoryCounts[value];
+          return (
+            <Button
+              key={value}
+              type="button"
+              size="sm"
+              variant={selected ? "secondary" : "ghost"}
+              aria-pressed={selected}
+              onClick={() => setCategoryFilter(value)}
+              className="h-7 gap-1.5 px-2.5 text-xs"
+            >
+              <span>{label}</span>
+              {count > 0 ? <Badge variant="secondary" className="h-4 px-1.5 text-[10px]">{count}</Badge> : null}
+            </Button>
+          );
+        })}
+      </div>
+    ) : null}
     {feed.data && !waitingOpen && summarySections.length > 0 ? <p className="text-sm text-muted-foreground" data-needs-you-summary>
       {summarySections.map((section, index) => {
         const label = NEEDS_YOU_SECTIONS[section].title.toLocaleLowerCase();

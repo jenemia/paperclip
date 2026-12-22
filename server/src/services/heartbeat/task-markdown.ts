@@ -11,6 +11,9 @@ import { GOALS_INTERVIEW_DIRECTIVE, ONBOARDING_CAPABILITIES_DIRECTIVE, ONBOARDIN
 export const NATIVE_PLAN_REVIEW_DIRECTIVE =
   "Paperclip asks the user to approve the plan once it is saved as this task's Plan document (key \"plan\"), so do not open your own approval or confirmation card for it.";
 
+export const STRUCTURED_HUMAN_QUESTION_DIRECTIVE =
+  "Whenever you need a human answer, clarification, or decision that blocks progress, create a structured `ask_user_questions` interaction (with `continuationPolicy: \"wake_assignee\"`) instead of asking only in a plain comment, so the request appears in the user's Inbox.";
+
 /** Turns a rough request into a confirmed implementation proposal before any work starts. */
 export const PLAN_PROPOSAL_DIRECTIVE = [
   "Treat the task description as a rough request and turn it into an implementation proposal. Write questions and the proposal in the language the person used.",
@@ -286,6 +289,9 @@ export function buildPaperclipTaskMarkdown(input: {
     }
   } else if (issue) {
     lines.push("", "Task question guidance:", TASK_QUESTION_GUIDANCE);
+    if (!input.nativeRunner && !issue.conversationAgentId) {
+      lines.push("", STRUCTURED_HUMAN_QUESTION_DIRECTIVE);
+    }
     if (input.nativeRunner && !issue.conversationAgentId) {
       lines.push(
         "",

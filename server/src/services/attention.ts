@@ -1067,13 +1067,27 @@ export async function loadCompanyAttentionConfig(db: Db, companyId: string) {
   const row = await db
     .select({
       issuePrefix: companies.issuePrefix,
-      defaultDecisionOwnerUserId: sql<string | null>`case when ${companies.defaultDecisionOwnerUserId} is not null and exists (
-        select 1 from ${companyMemberships} cm
-        where cm.company_id = ${companyId}
-          and cm.principal_type = 'user'
-          and cm.principal_id = ${companies.defaultDecisionOwnerUserId}
-          and cm.status = 'active'
-      ) then ${companies.defaultDecisionOwnerUserId} else null end`,
+      defaultDecisionOwnerUserId: sql<string | null>`coalesce(
+        case when ${companies.defaultDecisionOwnerUserId} is not null and exists (
+          select 1 from ${companyMemberships} cm
+          where cm.company_id = ${companyId}
+            and cm.principal_type = 'user'
+            and cm.principal_id = ${companies.defaultDecisionOwnerUserId}
+            and cm.status = 'active'
+        ) then ${companies.defaultDecisionOwnerUserId} else null end,
+        case when (
+          select count(*) from ${companyMemberships} cm
+          where cm.company_id = ${companyId}
+            and cm.principal_type = 'user'
+            and cm.status = 'active'
+        ) = 1 then (
+          select cm.principal_id from ${companyMemberships} cm
+          where cm.company_id = ${companyId}
+            and cm.principal_type = 'user'
+            and cm.status = 'active'
+          limit 1
+        ) else null end
+      )`,
       budgetOwnerUserId: sql<string | null>`case when ${companies.budgetOwnerUserId} is not null and exists (
         select 1 from ${companyMemberships} cm
         where cm.company_id = ${companyId}
