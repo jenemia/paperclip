@@ -337,6 +337,9 @@ function QuestionFormForRequest({
   }, [page]);
 
   const [filters, setFilters] = useState<Record<string, string>>({});
+  // Only pressing the written-answer choice moves focus. Typing must not:
+  // refocusing the editor mid-word breaks Korean and other IME composition.
+  const [focusCustomFor, setFocusCustomFor] = useState<string | null>(null);
 
   const question = questionSet.questions[page];
   const validationErrors = useMemo(
@@ -362,6 +365,9 @@ function QuestionFormForRequest({
     question.answerMode !== "text" &&
     (question.customAnswer?.enabled ?? implicitCustomAnswer);
   const isCustomActive = customActive[question.id] === true;
+  // Offered choices never cover every opinion, so the written answer stays in
+  // view. The onboarding card keeps its reveal-on-select field.
+  const showCustomField = allowsCustom && (isCustomActive || question.customAnswer?.enabled === true);
   const optionFilter = filters[question.id]?.trim().toLowerCase() ?? "";
   const visibleOptions = (question.options ?? []).filter(
     (option) =>
@@ -396,6 +402,7 @@ function QuestionFormForRequest({
       ...answer,
       selectedOptionIds: optionIds,
     };
+    setFocusCustomFor(null);
     updateAnswer(nextAnswer, multiple && isCustomActive, !inlineTextOption || optionIds.includes(inlineTextOption.optionId));
     if (!multiple) {
       // Picking an option answers the question; it does not navigate. Moving on
@@ -412,11 +419,23 @@ function QuestionFormForRequest({
   function toggleCustom() {
     if (disabled || working || inputUploading) return;
     const active = !multiple || !isCustomActive;
+    setFocusCustomFor(active ? question.id : null);
     updateAnswer({
       ...answer,
       ...(!multiple && active ? { selectedOptionIds: [] } : {}),
       ...(active ? { customText: answer.customText ?? "" } : {}),
     }, active, false);
+  }
+
+  function writeCustom(value: string) {
+    // The editor can report its unchanged value on mount.
+    if (value === (answer.customText ?? "")) return;
+    const active = value.trim().length > 0;
+    updateAnswer({
+      ...answer,
+      ...(!multiple && active ? { selectedOptionIds: [] } : {}),
+      customText: value,
+    }, active);
   }
 
   async function submit(draft = latestDraft()) {
@@ -720,7 +739,9 @@ function QuestionFormForRequest({
                 disabled={disabled || working != null}
                 onClick={toggleCustom}
               />
-              {isCustomActive ? (
+              {showCustomField ? (
+                // Text left behind after picking a listed choice is kept but not sent.
+                <div className={cn(!isCustomActive && answer.customText && "opacity-60")}>
                 <TaskChatRichInput
                   questionAnswer
                   plainText={hasTextConstraints(question)}
@@ -731,10 +752,8 @@ function QuestionFormForRequest({
                     question.customAnswer?.placeholder ?? "Type your answer"
                   }
                   disabled={disabled || working != null}
-                  onChange={(value) =>
-                    updateAnswer({ ...answer, customText: value })
-                  }
-                  autoFocus
+                  onChange={writeCustom}
+                  autoFocus={isCustomActive && (focusCustomFor === question.id || question.customAnswer?.enabled !== true)}
                   imageUploadHandler={imageUploadHandler && images.stage}
                   imagePreviewHandler={images.preview}
                   mentions={mentions}
@@ -744,6 +763,7 @@ function QuestionFormForRequest({
                   }}
                   attachAriaLabel={`Attach image to other answer for ${question.prompt}`}
                 />
+                </div>
               ) : null}
             </div>
           ) : null}

@@ -496,6 +496,12 @@ function AccountNewIssueDialog({ ignoreDefaults }: { ignoreDefaults: boolean }) 
   const initializationKeyRef = useRef<string | null>(null);
   const defaultAssigneePendingRef = useRef(false);
   const defaultProjectPendingRef = useRef(false);
+  // True until the person picks a mode: project work then starts with a proposal.
+  const defaultWorkModePendingRef = useRef(false);
+  const chooseWorkMode = useCallback((next: IssueWorkMode | ((current: IssueWorkMode) => IssueWorkMode)) => {
+    defaultWorkModePendingRef.current = false;
+    setWorkMode(next);
+  }, []);
   // `recovering`: a create restored without its files keeps its key until it is
   // sent or cancelled, whatever the files and fields look like when resubmitted.
   const createRequestRef = useRef<{ fingerprint: string; idempotencyKey: string; recovering?: boolean; payload?: PendingCreate } | null>(null);
@@ -942,6 +948,7 @@ function AccountNewIssueDialog({ ignoreDefaults }: { ignoreDefaults: boolean }) 
   function restoreSubmittedDraft(draft: IssueDraft, defaults: typeof newIssueDefaults = {}) {
     defaultAssigneePendingRef.current = false;
     defaultProjectPendingRef.current = false;
+    defaultWorkModePendingRef.current = false;
     const nextWorkMode = isIssueWorkMode(draft.workMode) ? draft.workMode : "standard";
     const restoredProjectId = defaults.projectId ?? draft.projectId;
     const restoredProject = orderedProjects.find((project) => project.id === restoredProjectId);
@@ -1031,6 +1038,7 @@ function AccountNewIssueDialog({ ignoreDefaults }: { ignoreDefaults: boolean }) 
     const draft = loadDraft(draftOwner);
     defaultProjectPendingRef.current = newIssueDefaults.projectId === undefined && !newIssueDefaults.parentId;
     defaultAssigneePendingRef.current = !newIssueDefaults.assigneeAgentId && !newIssueDefaults.assigneeUserId;
+    defaultWorkModePendingRef.current = !newIssueDefaults.parentId && !isIssueWorkMode(newIssueDefaults.workMode);
     setComposerSettings(null);
     setIsPrivate(false);
     createIssue.reset();
@@ -1117,6 +1125,14 @@ function AccountNewIssueDialog({ ignoreDefaults }: { ignoreDefaults: boolean }) 
           : null;
     }
   }, [newIssueOpen, newIssueDefaults, orderedProjects, effectiveCompanyId, setIssueText, draftOwner, recoveredCreate]);
+
+  // Declared after the initializer so this default wins on open, and again when
+  // the remembered project resolves later.
+  const assignedToPerson = Boolean(parseAssigneeValue(assigneeValue).assigneeUserId);
+  useEffect(() => {
+    if (!newIssueOpen || !defaultWorkModePendingRef.current) return;
+    setWorkMode(projectId && !assignedToPerson ? "planning" : "standard");
+  }, [newIssueOpen, newIssueDefaults, draftOwner, effectiveCompanyId, projectId, assignedToPerson]);
 
   // Cleanup timer on unmount
   useEffect(() => {
@@ -1299,7 +1315,7 @@ function AccountNewIssueDialog({ ignoreDefaults }: { ignoreDefaults: boolean }) 
   function handleKeyDown(e: React.KeyboardEvent) {
     if (isWorkModePeriodShortcut(e)) {
       e.preventDefault();
-      setWorkMode((current) => nextWorkMode(current));
+      chooseWorkMode((current) => nextWorkMode(current));
       return;
     }
   }
@@ -1509,7 +1525,7 @@ function AccountNewIssueDialog({ ignoreDefaults }: { ignoreDefaults: boolean }) 
           if (event.defaultPrevented) return;
           if (isWorkModeEscapeShortcut(event)) {
             event.preventDefault();
-            setWorkMode((current) => nextWorkMode(current));
+            chooseWorkMode((current) => nextWorkMode(current));
           } else if (submittingRecoveredCreate) event.preventDefault();
         }}
         onPointerDownOutside={(event) => {
@@ -1531,7 +1547,7 @@ function AccountNewIssueDialog({ ignoreDefaults }: { ignoreDefaults: boolean }) 
           <TaskChatPresentationProvider mode={streamlinedUiEnabled || coordinatorEnabled ? "streamlined" : "production"}>
             <TaskChatComposer
               workMode={workMode}
-              onWorkModeChange={setWorkMode}
+              onWorkModeChange={chooseWorkMode}
               disabled={Boolean(visiblePending) || !effectiveCompanyId}
               placeholder="Describe a task…"
               mobile={isMobile}
@@ -1653,6 +1669,12 @@ function AccountNewIssueDialog({ ignoreDefaults }: { ignoreDefaults: boolean }) 
                   ) : undefined,
                 details: (
                   <>
+                    {workMode === "planning" ? (
+                      <div data-testid="new-task-proposal-hint" className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                        <span>The agent rewrites this in development terms, asks about anything unclear, and drafts a proposal. Work starts after you approve it.</span>
+                        <Button type="button" size="sm" variant="ghost" disabled={Boolean(visiblePending)} onClick={() => chooseWorkMode("standard")}>Skip the proposal</Button>
+                      </div>
+                    ) : null}
                     {parentPrivacyUnresolved ? (
                       <div role={parentPrivacyError ? "alert" : "status"} className="mb-2 flex items-center gap-2 text-xs text-muted-foreground">
                         <span>{parentPrivacyError ? "Couldn't check parent access." : "Checking parent access…"}</span>

@@ -3747,9 +3747,10 @@ beforeEach(() => {
         else byLabel("SQLite").dispatchEvent(new KeyboardEvent("keydown", { key: "1", bubbles: true }));
       });
       await flushAsync();
-      // Answering re-enables Next and closes Other, but the reader stays here.
+      // Answering re-enables Next and deselects Other, but the reader stays here.
       expect(container.textContent).toContain("1 of 3");
-      expect(container.querySelector('[data-testid="question-other-answer-composer"]')).toBeNull();
+      expect(byLabel("Other").getAttribute("aria-checked")).toBe("false");
+      expect(container.querySelector('[data-testid="question-other-answer-composer"]')).not.toBeNull();
       expect(byLabel("SQLite").getAttribute("aria-checked")).toBe("true");
       expect(byLabel("Next").disabled).toBe(false);
       flushSync(() => byLabel("Next").click());

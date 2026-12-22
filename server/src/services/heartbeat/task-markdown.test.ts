@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { NATIVE_PLAN_REVIEW_DIRECTIVE, buildPaperclipTaskMarkdown } from "./task-markdown.js";
+import { NATIVE_PLAN_REVIEW_DIRECTIVE, PLAN_PROPOSAL_DIRECTIVE, buildPaperclipTaskMarkdown } from "./task-markdown.js";
 
 const issue = {
   id: "task-1",
@@ -97,6 +97,17 @@ describe("heartbeat task markdown rendering", () => {
     expect(buildPaperclipTaskMarkdown({ ...planning, nativeRunner: false })).not.toContain(NATIVE_PLAN_REVIEW_DIRECTIVE);
     expect(buildPaperclipTaskMarkdown({ ...planning, nativeRunner: true, acceptedPlanContinuation: true,
       taskPlan: { documentId: "plan", revisionId: "revision", revisionNumber: 1, body: "Do it." } })).not.toContain(NATIVE_PLAN_REVIEW_DIRECTIVE);
+  });
+
+  it("interviews and drafts a proposal in Plan mode until the plan is accepted", () => {
+    const planning = { issue: { ...issue, workMode: "planning" } };
+    expect(buildPaperclipTaskMarkdown(planning)).toContain(PLAN_PROPOSAL_DIRECTIVE);
+    // Answers to one round lead to the next round or the proposal, not to code.
+    expect(buildPaperclipTaskMarkdown({ ...planning, interaction: { kind: "ask_user_questions", status: "answered" } }))
+      .toContain(PLAN_PROPOSAL_DIRECTIVE);
+    expect(buildPaperclipTaskMarkdown({ ...planning, interaction: { kind: "request_confirmation", status: "accepted" } }))
+      .not.toContain(PLAN_PROPOSAL_DIRECTIVE);
+    expect(buildPaperclipTaskMarkdown({ issue: { ...issue, workMode: "standard" } })).not.toContain(PLAN_PROPOSAL_DIRECTIVE);
   });
 
   it("preserves execution of a clear accepted plan without imposing clarification", () => {

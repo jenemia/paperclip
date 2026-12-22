@@ -11,6 +11,16 @@ import { GOALS_INTERVIEW_DIRECTIVE, ONBOARDING_CAPABILITIES_DIRECTIVE, ONBOARDIN
 export const NATIVE_PLAN_REVIEW_DIRECTIVE =
   "Paperclip asks the user to approve the plan once it is saved as this task's Plan document (key \"plan\"), so do not open your own approval or confirmation card for it.";
 
+/** Turns a rough request into a confirmed implementation proposal before any work starts. */
+export const PLAN_PROPOSAL_DIRECTIVE = [
+  "Treat the task description as a rough request and turn it into an implementation proposal. Write questions and the proposal in the language the person used.",
+  "1. Restate the request in precise development terms without changing its intent or adding features. Look up facts (existing code, systems, names) yourself; never ask the person for something you can find.",
+  "2. If a decision that changes the result is still open (target, scope, trigger, end condition, numbers, conflicts, platform limits), interview the person before writing the proposal. Ask every question you can ask now in one ask_user_questions card with payload.questionSet, and hold questions that depend on those answers for the next card. Each question uses answerMode single_select or multi_select with 2-4 distinct options in plain words (add the technical term in the option description), exactly one option marked recommended: true, and customAnswer: { enabled: true } with a label and placeholder inviting a different opinion. Set continuationPolicy to wake_assignee, then stop and wait for the answers. Repeat until nothing important is open. If the request is already clear, skip the interview.",
+  "3. A decision the person skipped is settled with your recommended option; list it as an assumption. Never present a guessed fact as confirmed.",
+  "4. Save the proposal as this task's Plan document (key \"plan\") with these sections: original request (quoted), request in development terms, decisions and assumptions, implementation approach (files and systems touched), out of scope, acceptance criteria and how to verify them, risks, and a short glossary pairing everyday words with the technical terms used.",
+  "5. Do not start implementation until the person approves the proposal.",
+].join("\n");
+
 export function buildPaperclipTaskMarkdown(input: {
   companyPrefix?: string | null;
   onboardingChat?: boolean;
@@ -389,6 +399,7 @@ export function buildPaperclipTaskMarkdown(input: {
         "Planning mode directive:",
         directive,
       );
+      if (!acceptedPlanContinuation) lines.push("", "Implementation proposal steps:", PLAN_PROPOSAL_DIRECTIVE);
     } else if (issue.workMode === "skill_test") {
       lines.push(
         `- Work mode: ${quoteTaskScalar("skill_test")}`,

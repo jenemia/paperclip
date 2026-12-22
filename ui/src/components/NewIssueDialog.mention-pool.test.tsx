@@ -8,6 +8,7 @@ import { NewIssueDialog } from "./NewIssueDialog";
 
 const state = vi.hoisted(() => ({
   newIssueOpen: true,
+  newIssueDefaults: {} as Record<string, unknown>,
   listIssues: vi.fn(),
   listCompactIssues: vi.fn(),
 }));
@@ -22,7 +23,7 @@ vi.mock("../lib/router", async () => {
 vi.mock("../context/DialogContext", () => ({
   useDialog: () => ({
     newIssueOpen: state.newIssueOpen,
-    newIssueDefaults: {},
+    newIssueDefaults: state.newIssueDefaults,
     closeNewIssue: vi.fn(),
   }),
 }));
@@ -131,7 +132,16 @@ vi.mock("@/components/ui/dialog", () => ({
 }));
 
 vi.mock("./task-chat/TaskChatComposer", () => ({
-  TaskChatComposer: () => <div data-testid="composer" />,
+  TaskChatComposer: ({ workMode, onWorkModeChange, creation }: {
+    workMode: string;
+    onWorkModeChange: (mode: string) => void;
+    creation: { details: React.ReactNode };
+  }) => (
+    <div data-testid="composer" data-mode={workMode}>
+      <button type="button" data-testid="pick-ask" onClick={() => onWorkModeChange("ask")} />
+      {creation.details}
+    </div>
+  ),
 }));
 
 vi.mock("./task-chat/presentation-mode", () => ({
@@ -142,7 +152,7 @@ vi.mock("../pages/secrets/MissingUserSecretsBanner", () => ({
   MissingUserSecretsBanner: () => null,
 }));
 
-describe("NewIssueDialog mention pool query", () => {
+describe("NewIssueDialog", () => {
   let container: HTMLDivElement;
   let root: Root;
   let queryClient: QueryClient;
@@ -156,6 +166,7 @@ describe("NewIssueDialog mention pool query", () => {
       defaultOptions: { queries: { retry: false } },
     });
     state.newIssueOpen = true;
+    state.newIssueDefaults = {};
     state.listIssues.mockReset();
     state.listCompactIssues.mockReset();
   });
@@ -206,5 +217,45 @@ describe("NewIssueDialog mention pool query", () => {
     });
 
     expect(state.listCompactIssues).toHaveBeenCalledTimes(1);
+  });
+
+  describe("proposal-first default", () => {
+    const open = async (defaults: Record<string, unknown>) => {
+      state.newIssueDefaults = defaults;
+      state.listCompactIssues.mockResolvedValue([]);
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <MemoryRouter><NewIssueDialog /></MemoryRouter>
+          </QueryClientProvider>,
+        );
+      });
+    };
+    const mode = () => container.querySelector('[data-testid="composer"]')?.getAttribute("data-mode");
+    const hint = () => container.querySelector('[data-testid="new-task-proposal-hint"]');
+
+    it("starts project work with a proposal and lets the person skip it", async () => {
+      await open({ projectId: "project-1" });
+      expect(mode()).toBe("planning");
+      await act(async () => { hint()!.querySelector("button")!.click(); });
+      expect(mode()).toBe("standard");
+      expect(hint()).toBeNull();
+    });
+
+    it("keeps a mode the person picked", async () => {
+      await open({ projectId: "project-1" });
+      await act(async () => { container.querySelector<HTMLButtonElement>('[data-testid="pick-ask"]')!.click(); });
+      expect(mode()).toBe("ask");
+    });
+
+    it.each([
+      ["no project", {}],
+      ["an explicit mode", { projectId: "project-1", workMode: "standard" }],
+      ["a sub-task", { projectId: "project-1", parentId: "parent-1" }],
+      ["a human assignee", { projectId: "project-1", assigneeUserId: "user-1" }],
+    ])("does not apply to %s", async (_name, defaults) => {
+      await open(defaults);
+      expect(mode()).toBe("standard");
+    });
   });
 });

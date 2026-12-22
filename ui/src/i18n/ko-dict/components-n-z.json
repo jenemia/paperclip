@@ -710,6 +710,8 @@
   "Create sub-goal": "하위 목표 생성",
   "Create sub-task": "하위 작업 생성",
   "Create task": "작업 생성",
+  "Skip the proposal": "제안서 없이 바로 시작",
+  "The agent rewrites this in development terms, asks about anything unclear, and drafts a proposal. Work starts after you approve it.": "에이전트가 요청을 개발 용어로 정리하고, 불명확한 점은 질문한 뒤 구현 제안서를 씁니다. 승인하면 작업을 시작합니다.",
   "create the routine": "루틴 생성",
   "create the task": "작업 생성",
   "Create the task first, then send /swarm in a comment on it.": "먼저 작업을 만든 뒤 그 댓글에 /swarm을 보내세요.",
