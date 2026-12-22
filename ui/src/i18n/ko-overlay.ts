@@ -58,6 +58,7 @@ const TRANSLATABLE_ATTRIBUTES = ["placeholder", "title", "aria-label"] as const;
  * Captured values (names, numbers) pass through unchanged.
  */
 const PATTERNS: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
+  [/^Review plan revision (\d+)$/, (m) => `계획 ${m[1]}판 검토`],
   [/^(\d[\d,]*) agents?$/, (m) => `에이전트 ${m[1]}개`],
   [/^(\d[\d,]*) tasks?$/, (m) => `작업 ${m[1]}개`],
   [/^(\d[\d,]*) projects?$/, (m) => `프로젝트 ${m[1]}개`],

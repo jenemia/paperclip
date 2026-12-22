@@ -367,8 +367,8 @@ function CompactTarget({
     : target.href ? normalizeRequestConfirmationTargetHref(target.href)
       // A document on this chat opens in its document panel, like a reply's
       // `#document-<key>` link, so the person can read what they are asked to review.
-      // Plan reviews keep their header chip; their plan preview opens the plan.
-      : target.type === "issue_document" && target.key !== "plan" && (target.issueId ?? interaction.issueId) === interaction.issueId
+      // A plan review's header chip opens the plan too: the composer takeover shows no preview.
+      : target.type === "issue_document" && (target.issueId ?? interaction.issueId) === interaction.issueId
         ? `#document-${encodeURIComponent(target.key)}`
         : null;
   if (href) {

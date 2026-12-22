@@ -1274,5 +1274,6 @@
   "verdict item ids must be unique": "판정 항목 ID는 고유해야 합니다",
   "verdicts must be unique": "판정은 고유해야 합니다",
   "verdicts must include approve and reject; defer is optional": "판정에는 approve와 reject가 포함되어야 합니다. defer는 선택입니다",
-  "workspaces_overview summary slots must not include scopeId": "workspaces_overview 요약 슬롯에는 scopeId를 포함해서는 안 됩니다"
+  "workspaces_overview summary slots must not include scopeId": "workspaces_overview 요약 슬롯에는 scopeId를 포함해서는 안 됩니다",
+  "Review the plan before the agent starts the work.": "에이전트가 작업을 시작하기 전에 계획을 검토하세요."
 }
