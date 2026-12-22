@@ -1,5 +1,7 @@
-import type { ProviderQuotaResult } from "@paperclipai/shared";
+import type { ProviderQuotaResult, QuotaWindow } from "@paperclipai/shared";
 import { redactDiagnosticText } from "@paperclipai/adapter-utils";
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import { listServerAdapters } from "../adapters/registry.js";
 import { logger } from "../middleware/logger.js";
 import { createHash } from "node:crypto";
@@ -336,6 +338,7 @@ export async function fetchCompanyQuotaWindows(db: Db, companyId: string, userId
   return results;
 }
 
+const execFileAsync = promisify(execFile);
 const QUOTA_PROVIDER_TIMEOUT_MS = 20_000;
 const LOCAL_CLI_QUOTA_TTL_MS = 60_000;
 let localCliQuotaCache: {
@@ -343,12 +346,75 @@ let localCliQuotaCache: {
   promise: Promise<ProviderQuotaResult[]>;
 } | null = null;
 
+interface AgyUsageBucket {
+  id?: string;
+  name?: string;
+  description?: string;
+  window?: string;
+  remaining_fraction?: number;
+  reset_time?: string;
+}
+
+interface AgyUsageGroup {
+  name?: string;
+  buckets?: AgyUsageBucket[];
+}
+
+export async function fetchAntigravityCliQuota(): Promise<ProviderQuotaResult | null> {
+  try {
+    const { stdout } = await execFileAsync("agy", ["usage", "--json"], {
+      env: process.env,
+      timeout: 15_000,
+      maxBuffer: 2 * 1024 * 1024,
+    });
+    const parsed = JSON.parse(stdout) as {
+      status?: string;
+      command?: { data?: { groups?: AgyUsageGroup[] } };
+    };
+    const groups = parsed.command?.data?.groups;
+    if (!Array.isArray(groups) || groups.length === 0) return null;
+    const targetGroup =
+      groups.find((group) => typeof group.name === "string" && /gemini/i.test(group.name)) ??
+      groups[0];
+    const buckets = Array.isArray(targetGroup?.buckets) ? targetGroup.buckets : [];
+    const windows: QuotaWindow[] = [];
+    for (const bucket of buckets) {
+      if (typeof bucket.remaining_fraction !== "number" || !Number.isFinite(bucket.remaining_fraction)) continue;
+      const usedPercent = Math.round(Math.max(0, Math.min(1, 1 - bucket.remaining_fraction)) * 100);
+      const label =
+        bucket.window === "5h"
+          ? "5h limit"
+          : bucket.window === "weekly"
+            ? "Weekly limit"
+            : bucket.name ?? bucket.id ?? "Quota";
+      windows.push({
+        label,
+        usedPercent,
+        resetsAt: typeof bucket.reset_time === "string" && bucket.reset_time ? bucket.reset_time : null,
+        valueLabel: null,
+        detail: typeof bucket.description === "string" && bucket.description ? bucket.description : null,
+      });
+    }
+    if (windows.length === 0) return null;
+    return {
+      provider: "antigravity",
+      source: "agy-cli",
+      ok: true,
+      windows,
+      capturedAt: new Date().toISOString(),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchLocalCliQuotaWindows(): Promise<ProviderQuotaResult[]> {
   const now = Date.now();
   if (localCliQuotaCache && now < localCliQuotaCache.expiresAt) {
     return localCliQuotaCache.promise;
   }
-  const promise = fetchAllQuotaWindows().then((results) => {
+  const promise = Promise.all([fetchAllQuotaWindows(), fetchAntigravityCliQuota()]).then(([adapterResults, agyResult]) => {
+    const results = agyResult ? [...adapterResults, agyResult] : adapterResults;
     const anyOk = results.some((entry) => entry.ok && entry.windows.length > 0);
     if (localCliQuotaCache?.promise === promise) {
       localCliQuotaCache.expiresAt = Date.now() + (anyOk ? LOCAL_CLI_QUOTA_TTL_MS : QUOTA_ERROR_TTL_MS);

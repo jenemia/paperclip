@@ -46,6 +46,9 @@ export function providerForAdapterType(adapterType: string | null | undefined): 
   if (normalized === "codex_local" || normalized.includes("codex") || normalized === "openai") {
     return "openai";
   }
+  if (normalized === "gemini_local" || normalized.includes("antigravity") || normalized.includes("agy") || normalized === "google") {
+    return "antigravity";
+  }
   return null;
 }
 
@@ -55,6 +58,8 @@ export function subscriptionProviderLabel(provider: string): string {
       return "Claude CLI";
     case "openai":
       return "Codex CLI";
+    case "antigravity":
+      return "Antigravity (agy)";
     default:
       return provider;
   }
@@ -96,6 +101,21 @@ export function extractSubscriptionQuotaSummary(
     error: preferred.error ?? null,
     result: preferred,
   };
+}
+
+export function extractAllSubscriptionQuotaSummaries(
+  results: readonly ProviderQuotaResult[] | undefined,
+): SubscriptionQuotaSummary[] {
+  if (!results || results.length === 0) return [];
+  const providerOrder = ["anthropic", "openai", "antigravity"];
+  const providers = [...new Set(results.map((item) => item.provider))].sort((a, b) => {
+    const aIdx = providerOrder.indexOf(a);
+    const bIdx = providerOrder.indexOf(b);
+    return (aIdx === -1 ? providerOrder.length : aIdx) - (bIdx === -1 ? providerOrder.length : bIdx) || a.localeCompare(b);
+  });
+  return providers
+    .map((provider) => extractSubscriptionQuotaSummary(results, provider))
+    .filter((summary): summary is SubscriptionQuotaSummary => Boolean(summary?.ok));
 }
 
 export function formatSubscriptionQuotaCompact(summary: SubscriptionQuotaSummary | null): string | null {

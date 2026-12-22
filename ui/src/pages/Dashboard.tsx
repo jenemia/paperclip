@@ -10,6 +10,7 @@ import { useAgentlessOnboardingAutoOpen } from "../hooks/useAgentlessOnboardingA
 import { Link } from "@/lib/router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { dashboardApi } from "../api/dashboard";
+import { costsApi } from "../api/costs";
 import { activityApi } from "../api/activity";
 import { companyUserDirectoryQueryOptions } from "../lib/companyUserDirectoryQuery";
 import { heartbeatsApi } from "../api/heartbeats";
@@ -29,8 +30,13 @@ import { ActivityRow } from "../components/ActivityRow";
 import { ActivityList } from "../components/ActivityList";
 import { timeAgo } from "../lib/timeAgo";
 import { cn, formatCents } from "../lib/utils";
+import {
+  extractAllSubscriptionQuotaSummaries,
+  formatQuotaResetTime,
+  type SubscriptionQuotaWindowMetric,
+} from "../lib/subscription-quota";
 import { SHOW_TASK_PRIORITY_UI } from "../lib/ui-flags";
-import { Bot, CircleDot, DollarSign, ShieldCheck, LayoutDashboard, PauseCircle } from "lucide-react";
+import { Bot, CircleDot, DollarSign, Gauge, ShieldCheck, LayoutDashboard, PauseCircle } from "lucide-react";
 import { ActiveAgentsPanel } from "../components/ActiveAgentsPanel";
 import { usePageContentReady } from "../hooks/usePageContentReady";
 import { ChartCard, RunActivityChart, PriorityChart, IssueStatusChart, SuccessRateChart } from "../components/ActivityCharts";
@@ -323,6 +329,19 @@ export function Dashboard() {
     refetchOnWindowFocus: false,
   });
   usePublishSharedQueryData(sharedActivity, activity, activityUpdatedAt);
+
+  const quotaWindowsQuery = useQuery({
+    queryKey: queryKeys.usageQuotaWindows(selectedCompanyId!),
+    queryFn: ({ signal }) => costsApi.quotaWindows(selectedCompanyId!, { signal }),
+    enabled: !!selectedCompanyId,
+    staleTime: 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+  });
+  const subscriptionSummaries = useMemo(
+    () => extractAllSubscriptionQuotaSummaries(quotaWindowsQuery.data),
+    [quotaWindowsQuery.data],
+  );
 
   const { data: issues } = useQuery({
     queryKey: queryKeys.issues.listIndex(selectedCompanyId!),
@@ -652,16 +671,35 @@ export function Dashboard() {
             />
             <MetricCard
               appearance={designSandbox ? "card" : "plain"}
-              icon={DollarSign}
-              value={formatCents(data.costs.monthSpendCents)}
-              label="Month Spend"
+              icon={subscriptionSummaries.length > 0 || quotaWindowsQuery.isLoading ? Gauge : DollarSign}
+              value={
+                subscriptionSummaries.length > 0
+                  ? subscriptionSummaries
+                      .map((summary) => `${summary.providerLabel.replace(" CLI", "")} ${summary.fiveHour ? `${summary.fiveHour.usedPercent}%` : "–"}`)
+                      .join(" · ")
+                  : quotaWindowsQuery.isLoading
+                    ? "–"
+                    : formatCents(data.costs.monthSpendCents)
+              }
+              label={subscriptionSummaries.length > 0 || quotaWindowsQuery.isLoading ? "구독 사용량 (5시간)" : "Month Spend"}
               to="/costs"
               description={
-                <span>
-                  {data.costs.monthBudgetCents > 0
-                    ? `${data.costs.monthUtilizationPercent}% of ${formatCents(data.costs.monthBudgetCents)} budget`
-                    : "Unlimited budget"}
-                </span>
+                subscriptionSummaries.length > 0 ? (
+                  <span data-no-translate>
+                    주간{" "}
+                    {subscriptionSummaries
+                      .map((summary) => `${summary.providerLabel.replace(" CLI", "")} ${summary.weekly ? `${summary.weekly.usedPercent}%` : "–"}`)
+                      .join(" · ")}
+                  </span>
+                ) : quotaWindowsQuery.isLoading ? (
+                  <span data-no-translate>5시간 · 주간 세션 조회 중</span>
+                ) : (
+                  <span>
+                    {data.costs.monthBudgetCents > 0
+                      ? `${data.costs.monthUtilizationPercent}% of ${formatCents(data.costs.monthBudgetCents)} budget`
+                      : "Unlimited budget"}
+                  </span>
+                )
               }
             />
             <MetricCard
@@ -679,6 +717,31 @@ export function Dashboard() {
               }
             />
           </div>
+
+          {subscriptionSummaries.length > 0 ? (
+            <section className="space-y-2.5" aria-label="LLM subscription session usage" data-no-translate>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-medium text-foreground">LLM 모델 서비스별 구독 사용량</h2>
+                <Link to="/costs" className="text-xs text-muted-foreground hover:text-foreground underline-offset-2 hover:underline">
+                  상세 보기
+                </Link>
+              </div>
+              <div className={cn("grid grid-cols-1 gap-3", subscriptionSummaries.length >= 3 ? "md:grid-cols-3" : "md:grid-cols-2")}>
+                {subscriptionSummaries.map((summary) => (
+                  <div key={summary.provider} className="rounded-lg border border-border bg-card p-4 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-foreground">{summary.providerLabel}</span>
+                      <span className="text-xs text-muted-foreground">5시간 · 주간 세션</span>
+                    </div>
+                    <div className="space-y-3">
+                      <DashboardQuotaBar label="5시간 세션" window={summary.fiveHour} />
+                      <DashboardQuotaBar label="주간 세션" window={summary.weekly} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </section>
+          ) : null}
 
           <div className={cn("grid grid-cols-1 gap-4 sm:grid-cols-2", SHOW_TASK_PRIORITY_UI ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
             <ChartCard title="Run Activity" subtitle="Last 14 days">
@@ -805,6 +868,42 @@ export function Dashboard() {
 
         </>
       )}
+    </div>
+  );
+}
+
+function DashboardQuotaBar({
+  label,
+  window,
+}: {
+  label: string;
+  window: SubscriptionQuotaWindowMetric | null;
+}) {
+  const percent = window?.usedPercent ?? null;
+  const resetText = formatQuotaResetTime(window?.resetsAt ?? null);
+  const fillClass =
+    percent == null
+      ? "bg-muted-foreground/30"
+      : percent >= 90
+        ? "bg-(--status-task-blocked)"
+        : percent >= 70
+          ? "bg-(--status-task-todo)"
+          : "bg-primary/70";
+  return (
+    <div className="space-y-1.5">
+      <div className="flex items-center justify-between gap-2 text-xs">
+        <span className="font-medium text-foreground">{label}</span>
+        <div className="flex items-center gap-2 tabular-nums">
+          {resetText ? <span className="text-muted-foreground">{resetText}</span> : null}
+          <span className="font-semibold text-foreground">{percent != null ? `${percent}%` : "–"}</span>
+        </div>
+      </div>
+      <div className="h-2 overflow-hidden rounded-full bg-muted">
+        <div
+          className={cn("h-full transition-all duration-200", fillClass)}
+          style={{ width: `${percent != null ? Math.max(0, Math.min(100, percent)) : 0}%` }}
+        />
+      </div>
     </div>
   );
 }
