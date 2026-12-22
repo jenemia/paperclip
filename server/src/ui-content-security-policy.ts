@@ -45,6 +45,8 @@ const EXTENDABLE_DIRECTIVES = new Set([
 const SOURCE_EXPRESSION = /^(?:'[A-Za-z0-9+/=_-]+'|[A-Za-z][A-Za-z0-9+.-]*:(?:\/\/[A-Za-z0-9*.\-[\]:]+(?:\/[A-Za-z0-9._~!$&()*+=:@%/-]*)?)?|\*\.[A-Za-z0-9.-]+(?::\d+)?|[A-Za-z0-9.-]+(?::\d+)?)$/;
 
 export interface UiCspOptions {
+  /** Origins besides 'self' that may embed the app. */
+  frameAncestors?: readonly string[];
   /** `<style>` nonce for this response. */
   nonce: string;
   /** Extra source expressions by directive, from configuration. */
@@ -91,6 +93,23 @@ export function parseUiCspExtraSources(
     }
   }
   return result;
+}
+
+/**
+ * Parses `PAPERCLIP_UI_FRAME_ANCESTORS`: exact HTTPS origins, separated by
+ * spaces or commas, that may embed the app. Wildcards, paths and plain HTTP
+ * are dropped, so a typo cannot open the app to clickjacking.
+ */
+export function parseUiFrameAncestors(
+  value: string | undefined,
+  onInvalid: (entry: string) => void = () => {},
+): string[] {
+  const origins = new Set<string>();
+  for (const entry of (value ?? "").split(/[\s,]+/).filter(Boolean)) {
+    if (/^https:\/\/[a-z0-9.-]+(?::\d{1,5})?$/i.test(entry) && URL.canParse(entry)) origins.add(new URL(entry).origin);
+    else onInvalid(entry);
+  }
+  return [...origins];
 }
 
 /** `'sha256-…'` sources for every inline `<script>` in the document. */
@@ -183,7 +202,7 @@ export function buildUiContentSecurityPolicy(html: string, options: UiCspOptions
     "object-src 'none'",
     "base-uri 'self'",
     directive("form-action", "'self'", "https://github.com"),
-    "frame-ancestors 'self'",
+    ["frame-ancestors 'self'", ...(options.frameAncestors ?? [])].join(" "),
   ].join("; ");
 }
 
@@ -232,6 +251,9 @@ export function applyUiContentSecurityPolicy(
   const policy = buildUiContentSecurityPolicy(withNonce, {
     nonce,
     extraSources: configuredExtraSources(env),
+    frameAncestors: parseUiFrameAncestors(env.PAPERCLIP_UI_FRAME_ANCESTORS, (entry) => {
+      console.warn(`[paperclip] Ignoring invalid PAPERCLIP_UI_FRAME_ANCESTORS entry: ${entry}`);
+    }),
     sentryDsn: resolveSentryDsns(env).frontend,
     devConnectSources: options.devConnectSources,
   });

@@ -106,6 +106,8 @@ Operators can change the policy with two variables:
   can extend `connect-src`, `font-src`, `form-action`, `frame-src`, `img-src`,
   `media-src`, `script-src`, `style-src` and `worker-src`. Any other directive,
   any malformed source and any `'unsafe-*'` keyword is ignored with a warning.
+- `PAPERCLIP_UI_FRAME_ANCESTORS` lists exact HTTPS origins, besides the app's own,
+  that may embed the app in a frame. Wildcards and plain HTTP are ignored.
 - `PAPERCLIP_UI_CSP_MODE` is `enforce` (the default), `report-only`, or `off`.
 
 ## `local_trusted`

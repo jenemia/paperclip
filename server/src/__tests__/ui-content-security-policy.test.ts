@@ -8,6 +8,7 @@ import {
   inlineScriptHashes,
   injectUiCspNonceMeta,
   parseUiCspExtraSources,
+  parseUiFrameAncestors,
   resolveUiCspMode,
 } from "../ui-content-security-policy.js";
 
@@ -105,6 +106,18 @@ describe("board UI Content-Security-Policy", () => {
     expect(invalid).toEqual(["frame-ancestors *", "img-src 'unsafe-inline'", "x"]);
     const policy = directives(buildUiContentSecurityPolicy(SHELL, { nonce: "n", extraSources: extra }));
     expect(policy.get("connect-src")).toEqual(["'self'", "wss:", "https://registry.npmjs.org", "https://api.example.com", "wss://rt.example.com"]);
+  });
+
+  it("lets only exact HTTPS origins embed the app", async () => {
+    const invalid: string[] = [];
+    expect(parseUiFrameAncestors(
+      "https://dash.example.com, https://dash.example.com:8443 * https://*.example.com http://dash.example.com https://a.example.com/x https://a.example.com:99999",
+      (entry) => invalid.push(entry),
+    )).toEqual(["https://dash.example.com", "https://dash.example.com:8443"]);
+    expect(invalid).toEqual(["*", "https://*.example.com", "http://dash.example.com", "https://a.example.com/x", "https://a.example.com:99999"]);
+    const response = await request(shellApp({ PAPERCLIP_UI_FRAME_ANCESTORS: "https://dash.example.com" })).get("/");
+    expect(directives(response.headers["content-security-policy"] as string).get("frame-ancestors"))
+      .toEqual(["'self'", "https://dash.example.com"]);
   });
 
   it("publishes the nonce to the app in the document head", () => {
