@@ -140,6 +140,8 @@ vi.mock("./task-chat/TaskChatComposer", () => ({
     <div data-testid="composer" data-mode={workMode}>
       <button type="button" data-testid="pick-ask" onClick={() => onWorkModeChange("ask")} />
       {creation.details}
+      <button>Project</button>
+      <div contentEditable />
     </div>
   ),
 }));
@@ -179,18 +181,47 @@ describe("NewIssueDialog", () => {
     queryClient.clear();
   });
 
-  it("uses shared un-aborted listCompact index projection and suppresses refetch when closed and reopened", async () => {
-    state.listCompactIssues.mockResolvedValue([
-      { id: "issue-1", identifier: "OPS-1", title: "Compact mention pool" },
-    ]);
-
-    const renderDialog = () => (
+  function renderDialog() {
+    return (
       <QueryClientProvider client={queryClient}>
         <MemoryRouter>
           <NewIssueDialog />
         </MemoryRouter>
       </QueryClientProvider>
     );
+  }
+
+  it("marks editor focus only on Tab entry and clears it on pointer down or blur", async () => {
+    state.listCompactIssues.mockResolvedValue([]);
+    await act(async () => root.render(renderDialog()));
+    const project = container.querySelector("button")!;
+    const editor = container.querySelector<HTMLElement>("[contenteditable]")!;
+    const hasRing = () => Boolean(editor.closest("[data-editor-tab-focus]"));
+    const tabIntoEditor = () => {
+      project.focus();
+      project.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true }));
+      editor.focus();
+      editor.dispatchEvent(new KeyboardEvent("keyup", { key: "Tab", bubbles: true }));
+    };
+
+    editor.focus();
+    expect(hasRing()).toBe(false);
+    tabIntoEditor();
+    expect(hasRing()).toBe(true);
+    editor.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    expect(hasRing()).toBe(false);
+    tabIntoEditor();
+    expect(hasRing()).toBe(true);
+    project.focus();
+    expect(hasRing()).toBe(false);
+    editor.focus();
+    expect(hasRing()).toBe(false);
+  });
+
+  it("uses shared un-aborted listCompact index projection and suppresses refetch when closed and reopened", async () => {
+    state.listCompactIssues.mockResolvedValue([
+      { id: "issue-1", identifier: "OPS-1", title: "Compact mention pool" },
+    ]);
 
     await act(async () => {
       root.render(renderDialog());

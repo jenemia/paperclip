@@ -264,7 +264,7 @@ Paperclip 자체가 품질을 올려주지는 않는다. 아래 세 가지가 �
   - 수동/파이프라인 인계는 배정 시 깨우는 기존 방식 + 메타데이터 기록이다. 단계 전이 자동 강제는 아직 없다.
   - 생각 난도 매핑: Codex `modelReasoningEffort`, Claude `effort`, Grok `reasoningEffort`, OpenCode `variant`, Pi `thinking`, Antigravity `effort`. 미지원 하니스는 비활성화된다.
   - Antigravity(agy)는 `agy acp`(ACP)로 실행돼 `--effort` 플래그를 직접 받지 않는다. 대신 서버(`provider-profile.ts`)가 `adapterConfig.effort`를 모델 슬러그의 thought_level 접미사로 접어 넣는다(예: `gemini-3.8-flash` + high → `gemini-3.8-flash-high`). 슬러그가 이미 `-low/-medium/-high/-xhigh/-max`로 끝나면 슬러그가 우선하고 effort는 무시된다(둘 다 넘기면 CLI 하드 에러). 난도 최대(max)는 모델이 해당 레벨을 제공하지 않으면 모델 없음 오류가 난다.
-- 업무 팀: `work_teams`/`work_team_members` 테이블(마이그레이션 0570), CRUD·멤버 API, 팀 패널 UI, 코딩/블로그/마케팅 팀 템플릿으로 멤버까지 생성.
+- 업무 팀: `work_teams`/`work_team_members` 테이블(마이그레이션 0573), CRUD·멤버 API, 팀 패널 UI, 코딩/블로그/마케팅 팀 템플릿으로 멤버까지 생성.
 - 지시문 .md: 기존 지시문 탭 직접 편집에 더해, "agent를 통해 변경" 요청 시 에이전트에게 수정 작업을 배정하고 결과를 후보(candidate)로 받아 사람이 승인 후 적용한다.
 
 아직 없음:

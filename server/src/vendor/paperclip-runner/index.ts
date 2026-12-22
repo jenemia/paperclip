@@ -58,6 +58,8 @@ export type {
   NativeRunEvent,
   NativeRunResult,
   NativeRuntimeAssetReference,
+  RuntimeSkillDelivery,
+  RuntimeSkillPackage,
   NativeRunnerCheckpointErrorCode,
   NativeRuntimeContextSnapshot,
   NativeSession,
@@ -111,6 +113,7 @@ export const inspectDurablePrpCheckpointRunner = runner.inspectDurablePrpCheckpo
 export const revertUnattachedRelaunchRotation = runner.revertUnattachedRelaunchRotation;
 export const inspectUnclaimedBootstrapCheckpoint = runner.inspectUnclaimedBootstrapCheckpoint;
 export const inspectUnauthenticatedBootstrapCheckpoint = runner.inspectUnauthenticatedBootstrapCheckpoint;
+export const inspectUnauthenticatedContinuationCheckpoint = runner.inspectUnauthenticatedContinuationCheckpoint;
 export const inspectUnclaimedBootstrapState = runner.inspectUnclaimedBootstrapState;
 export const RUNNER_PRP_PROTOCOL_MIN = runner.RUNNER_PRP_PROTOCOL_MIN;
 export const RUNNER_PRP_PROTOCOL_MAX = runner.RUNNER_PRP_PROTOCOL_MAX;
@@ -186,6 +189,7 @@ export const defaultCapabilityRunnerdBinaryAsync =
   runner.defaultCapabilityRunnerdBinaryAsync;
 export const runnerBinaryTarget = runner.runnerBinaryTarget;
 export const coldAdmissionTimeoutMs = runner.coldAdmissionTimeoutMs;
+export const releasedResumeAdmissionTimeoutMs = runner.releasedResumeAdmissionTimeoutMs;
 export const unreadSteeredMessageIds = runner.unreadSteeredMessageIds;
 export const executeNativeSession = runner.executeNativeSession;
 export const applyNativeSessionGoalControl =
@@ -287,3 +291,4 @@ export const parseNativeCursorCloudConfig = runner.parseNativeCursorCloudConfig;
 
 export const archiveCursorCloudSessionCheckpoint = runner.archiveCursorCloudSessionCheckpoint;
 export const materializeNativeRuntimeSkills = runner.materializeNativeRuntimeSkills;
+export const remoteSkillNameFormatter = runner.remoteSkillNameFormatter;
