@@ -1107,7 +1107,7 @@ export type {
   UserProfileWindowStats,
 } from "./user-profile.js";
 export type { SidebarBadges } from "./sidebar-badges.js";
-export type { SidebarOrderPreference } from "./sidebar-preferences.js";
+export type { SidebarOrderPreference, SidebarPinnedNavPreference } from "./sidebar-preferences.js";
 export { RECENT_TASKS_MAX_ENTRIES, type RecentTaskList, type RecentTaskRecord } from "./recent-tasks.js";
 export type {
   ResourceMembershipResourceType,

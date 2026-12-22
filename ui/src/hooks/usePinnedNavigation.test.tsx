@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
+import { sidebarPreferencesApi } from "@/api/sidebarPreferences";
 import { usePinnedNavigation } from "./usePinnedNavigation";
 
 it("reorders hundreds of pins without nested scans and preserves hidden-company slots", async () => {
@@ -36,5 +38,44 @@ it("reorders hundreds of pins without nested scans and preserves hidden-company 
     includes.mockRestore();
     await act(async () => root.unmount());
     host.remove(); localStorage.removeItem(key);
+  }
+});
+
+it("defaults to Projects and Agents and persists pin changes to the server", async () => {
+  const userId = "pin-server-sync";
+  const key = `paperclip.coordinator.pinned-nav.v1:${encodeURIComponent(userId)}`;
+  localStorage.removeItem(key);
+  const getSpy = vi.spyOn(sidebarPreferencesApi, "getPinnedNav").mockResolvedValue({
+    pinnedKeys: null,
+    updatedAt: null,
+  });
+  const updateSpy = vi.spyOn(sidebarPreferencesApi, "updatePinnedNav").mockImplementation(async ({ pinnedKeys }) => ({
+    pinnedKeys,
+    updatedAt: new Date(),
+  }));
+  const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const host = document.createElement("div"); document.body.append(host);
+  const root = createRoot(host);
+  let navigation!: ReturnType<typeof usePinnedNavigation>;
+  function Harness() { navigation = usePinnedNavigation(userId); return null; }
+  try {
+    await act(async () => {
+      root.render(
+        <QueryClientProvider client={queryClient}>
+          <Harness />
+        </QueryClientProvider>,
+      );
+    });
+    expect(navigation.pins).toEqual(["/projects", "/agents/all"]);
+
+    await act(async () => navigation.toggle("/routines"));
+    expect(navigation.pins).toEqual(["/projects", "/agents/all", "/routines"]);
+    expect(updateSpy).toHaveBeenCalledWith({ pinnedKeys: ["/projects", "/agents/all", "/routines"] });
+  } finally {
+    getSpy.mockRestore();
+    updateSpy.mockRestore();
+    await act(async () => root.unmount());
+    host.remove();
+    localStorage.removeItem(key);
   }
 });

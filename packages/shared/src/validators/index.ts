@@ -143,6 +143,9 @@ export {
   sidebarOrderPreferenceSchema,
   upsertSidebarOrderPreferenceSchema,
   type UpsertSidebarOrderPreference,
+  sidebarPinnedNavPreferenceSchema,
+  upsertSidebarPinnedNavSchema,
+  type UpsertSidebarPinnedNav,
 } from "./sidebar-preferences.js";
 export {
   importRecentTasksSchema,

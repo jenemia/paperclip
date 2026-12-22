@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from "express";
 import type { Db } from "@paperclipai/db";
-import { upsertSidebarOrderPreferenceSchema } from "@paperclipai/shared";
+import { upsertSidebarOrderPreferenceSchema, upsertSidebarPinnedNavSchema } from "@paperclipai/shared";
 import { validate } from "../middleware/validate.js";
 import { logActivity, sidebarPreferenceService } from "../services/index.js";
 import { assertBoard, assertCompanyAccess, getActorInfo } from "./authz.js";
@@ -28,6 +28,18 @@ export function sidebarPreferenceRoutes(db: Db) {
     const userId = requireBoardUserId(req, res);
     if (!userId) return;
     res.json(await svc.upsertCompanyOrder(userId, req.body.orderedIds));
+  });
+
+  router.get("/sidebar-preferences/me/pinned-nav", async (req, res) => {
+    const userId = requireBoardUserId(req, res);
+    if (!userId) return;
+    res.json(await svc.getPinnedNav(userId));
+  });
+
+  router.put("/sidebar-preferences/me/pinned-nav", validate(upsertSidebarPinnedNavSchema), async (req, res) => {
+    const userId = requireBoardUserId(req, res);
+    if (!userId) return;
+    res.json(await svc.upsertPinnedNav(userId, req.body.pinnedKeys));
   });
 
   router.get("/companies/:companyId/sidebar-preferences/me", async (req, res) => {

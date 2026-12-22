@@ -706,6 +706,8 @@ export const queryKeys = {
   sidebarPreferences: {
     companyOrder: (userId: string) =>
       ["sidebar-preferences", "company-order", userId] as const,
+    pinnedNav: (userId: string) =>
+      ["sidebar-preferences", "pinned-nav", userId] as const,
     projectOrder: (companyId: string, userId: string) =>
       ["sidebar-preferences", "project-order", companyId, userId] as const,
   },

@@ -4,7 +4,7 @@ import {
   companyUserSidebarPreferences,
   userSidebarPreferences,
 } from "@paperclipai/db";
-import type { SidebarOrderPreference } from "@paperclipai/shared";
+import type { SidebarOrderPreference, SidebarPinnedNavPreference } from "@paperclipai/shared";
 
 function normalizeOrderedIds(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
@@ -92,6 +92,40 @@ export function sidebarPreferenceService(db: Db) {
         })
         .returning();
       return toPreference(row?.projectOrder ?? normalized, row?.updatedAt ?? now);
+    },
+
+    async getPinnedNav(userId: string): Promise<SidebarPinnedNavPreference> {
+      const row = await db.query.userSidebarPreferences.findFirst({
+        where: eq(userSidebarPreferences.userId, userId),
+      });
+      return {
+        pinnedKeys: row?.pinnedNav == null ? null : normalizeOrderedIds(row.pinnedNav),
+        updatedAt: row?.updatedAt ?? null,
+      };
+    },
+
+    async upsertPinnedNav(userId: string, pinnedKeys: string[]): Promise<SidebarPinnedNavPreference> {
+      const now = new Date();
+      const normalized = normalizeOrderedIds(pinnedKeys);
+      const [row] = await db
+        .insert(userSidebarPreferences)
+        .values({
+          userId,
+          pinnedNav: normalized,
+          updatedAt: now,
+        })
+        .onConflictDoUpdate({
+          target: [userSidebarPreferences.userId],
+          set: {
+            pinnedNav: normalized,
+            updatedAt: now,
+          },
+        })
+        .returning();
+      return {
+        pinnedKeys: row?.pinnedNav == null ? normalized : normalizeOrderedIds(row.pinnedNav),
+        updatedAt: row?.updatedAt ?? now,
+      };
     },
   };
 }

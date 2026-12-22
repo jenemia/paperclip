@@ -1529,6 +1529,7 @@ export type {
   UserProfileWindowStats,
   SidebarBadges,
   SidebarOrderPreference,
+  SidebarPinnedNavPreference,
   InboxDismissal,
   InboxDismissalKind,
   AccessUserProfile,
@@ -1973,6 +1974,9 @@ export {
   sidebarOrderPreferenceSchema,
   upsertSidebarOrderPreferenceSchema,
   type UpsertSidebarOrderPreference,
+  sidebarPinnedNavPreferenceSchema,
+  upsertSidebarPinnedNavSchema,
+  type UpsertSidebarPinnedNav,
 } from "./validators/sidebar-preferences.js";
 export {
   importRecentTasksSchema,
