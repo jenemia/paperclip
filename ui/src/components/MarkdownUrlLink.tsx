@@ -17,6 +17,10 @@ function isExternalHttpUrl(href: string | undefined): boolean {
   }
 }
 
+function isAttachmentContentHref(href: string | undefined): boolean {
+  return Boolean(href && /^\/api\/attachments\/[^/]+\/content(?:[?#]|$)/.test(href));
+}
+
 function renderLinkBody(children: ReactNode, leadingIcon: ReactNode, trailingIcon: ReactNode): ReactNode {
   if (!leadingIcon && !trailingIcon) return children;
   if (typeof children !== "string" || !children.length) return <>{leadingIcon}{children}{trailingIcon}</>;
@@ -54,6 +58,7 @@ export function MarkdownUrlLink({ href, children, title, style, knownState, exte
 }) {
   const github = parseGitHubLink(href);
   const external = isExternalHttpUrl(href);
+  const openInNewTab = external || isAttachmentContentHref(href);
   const Icon = github?.kind === "pull_request" ? GitPullRequest : github?.kind === "issue" ? CircleDot : GithubIcon;
   const label = github?.label ? compactUrlLabel(children, href, github.label) : children;
   const target = recognizeLinkPreview(href);
@@ -63,7 +68,7 @@ export function MarkdownUrlLink({ href, children, title, style, knownState, exte
     const trailingIcon = external && !github ? <ExternalLink aria-hidden="true" className="ml-1 inline h-3 w-3 align-(--va-0_125em)" /> : null;
     return <a
       href={href}
-      {...(external ? { target: "_blank", rel: "noopener noreferrer" } : { rel: "noreferrer" })}
+      {...(openInNewTab ? { target: "_blank", rel: "noopener noreferrer" } : { rel: "noreferrer" })}
       data-github-link={github?.kind}
       data-external-link={externalStatus ? "resolved" : undefined}
       data-external-status={externalStatus?.category}

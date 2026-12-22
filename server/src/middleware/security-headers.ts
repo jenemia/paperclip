@@ -1,5 +1,6 @@
 import type { OutgoingHttpHeader, OutgoingHttpHeaders } from "node:http";
 import type { Express, Request, RequestHandler, Response } from "express";
+import { parseUiFrameAncestors } from "../ui-content-security-policy.js";
 
 export const BASELINE_PERMISSIONS_POLICY =
   "accelerometer=(), bluetooth=(), camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), microphone=(self), midi=(), payment=(), serial=(), usb=(), xr-spatial-tracking=()";
@@ -97,6 +98,12 @@ export function baselineSecurityHeadersMiddleware(
     res.setHeader("X-Paperclip-Response", "tenant");
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("X-Frame-Options", "SAMEORIGIN");
+    if (/^\/api\/attachments\/[^/]+\/content$/.test(req.path)) {
+      const ancestors = parseUiFrameAncestors(getEnv().PAPERCLIP_UI_FRAME_ANCESTORS);
+      if (ancestors.length > 0) {
+        res.setHeader("Content-Security-Policy", `frame-ancestors 'self' ${ancestors.join(" ")}`);
+      }
+    }
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader("Permissions-Policy", BASELINE_PERMISSIONS_POLICY);
     if (isTrustedHttpsRequest(req, getEnv())) {
