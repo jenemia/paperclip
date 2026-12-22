@@ -206,7 +206,7 @@ export function useRecentTasks({
   // manual routine run the viewer started).
   const refreshedEntries = useMemo(() => entries.flatMap((entry) => {
     const issue = visibleTasks.get(entry.id);
-    if (!issue || recentEligibility(issue) !== true || issue.isArchivedForMe) return [];
+    if (!issue || recentEligibility(issue) !== true || issue.isArchivedForMe || issue.parentId) return [];
     return [{ ...mergeRecentTaskSnapshot(entry, issue), isUnreadForMe: issue.isUnreadForMe }];
   }), [entries, visibleTasks]);
   useEffect(() => {

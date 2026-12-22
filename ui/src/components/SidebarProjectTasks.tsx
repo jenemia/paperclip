@@ -29,6 +29,7 @@ export function SidebarProjectTasks({ project, userId, renderRow, className, ren
     staleTime: 30_000,
   });
   const liveTasks = useLiveSidebarTasks(project.companyId, expanded ? tasks : undefined);
+  const topLevelTasks = [...liveTasks.values()].filter((task) => !task.parentId);
   const FolderIcon = expanded ? FolderOpen : Folder;
   return <div className="design-sidebar-primary">
     {renderRow(
@@ -46,7 +47,7 @@ export function SidebarProjectTasks({ project, userId, renderRow, className, ren
     {expanded && <div id={contentId} className="design-sidebar-primary ms-2">
       {isPending ? <p className="px-3 py-2 text-xs text-muted-foreground" role="status">Loading tasks…</p>
         : error ? <p className="px-3 py-2 text-xs text-muted-foreground" role="alert">Couldn’t load tasks.</p>
-          : liveTasks.size ? [...liveTasks.values()].map(task => <div key={task.id}>{renderTask ? renderTask(task)
+          : topLevelTasks.length ? topLevelTasks.map(task => <div key={task.id}>{renderTask ? renderTask(task)
             : <RecentTaskNavItem className="design-sidebar-item" task={task} label={task.title} iconNode={<StatusIcon {...taskStatusIconProps(task)} />} />}</div>)
             : <p className="px-3 py-2 text-xs text-muted-foreground">No tasks yet.</p>}
     </div>}

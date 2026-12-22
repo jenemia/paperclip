@@ -357,6 +357,20 @@ describe("recent task synchronization", () => {
     expect(entries[0]).toMatchObject({ isUnreadForMe: true });
   });
 
+  it("shows only top-level tasks in Recents and hides subtasks", async () => {
+    const parent = { ...task(20, "Parent task"), id: "issue-parent", parentId: null };
+    const subtask = { ...task(30, "Child subtask"), id: "issue-child", parentId: "issue-parent" };
+    recordRecentTask(parent, "user-1");
+    recordRecentTask(subtask, "user-1");
+    summaries.mockResolvedValue([parent, subtask]);
+    const cache = client();
+    let entries: ReturnType<typeof useRecentTasks>["entries"] = [];
+    function State() { entries = useRecentTasks({ companyId: "company-1", userId: "user-1" }).entries; return null; }
+    await act(async () => root.render(<QueryClientProvider client={cache}><State /></QueryClientProvider>));
+    await flush();
+    expect(entries.map((entry) => entry.id)).toEqual(["issue-parent"]);
+  });
+
   it("does not fetch empty history", async () => {
     await act(async () => root.render(<QueryClientProvider client={client()}><RecentTasks name="empty" /></QueryClientProvider>));
     await flush();
