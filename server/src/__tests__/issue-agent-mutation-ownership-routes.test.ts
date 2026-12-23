@@ -3634,6 +3634,53 @@ describe("agent issue mutation checkout ownership", () => {
         expect(mockIssueService.update).not.toHaveBeenCalled();
       });
 
+      it("returns the task to the executor when the reviewer requests changes", async () => {
+        const issue = reviewIssue([finalStage]);
+        mockIssueService.getById.mockResolvedValue(issue);
+        mockIssueService.update.mockImplementation(async (_id: string, patch: Record<string, unknown>) => ({ ...issue, ...patch }));
+        mockHeartbeatService.cancelRun.mockResolvedValue({ ...nativeRun, status: "cancelled" });
+        const db = createRunContextDb();
+        const inserted: Array<{ table: string; values: Record<string, unknown> }> = [];
+        db.insert = vi.fn((table: Parameters<typeof getTableName>[0]) => ({ values: vi.fn(async (values: Record<string, unknown>) => {
+          inserted.push({ table: getTableName(table), values });
+        }) })) as typeof db.insert;
+
+        const res = await request(createApp(runActor(), db)).patch(`/api/issues/${issueId}`)
+          .send({ status: "in_progress", comment: "Changes requested: the heading is missing." });
+
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        const patch = mockIssueService.update.mock.calls[0]?.[1] as Record<string, any>;
+        expect(patch).toMatchObject({ status: "in_progress", assigneeAgentId: peerAgentId });
+        expect(patch.executionState).toMatchObject({ status: "changes_requested", lastDecisionOutcome: "changes_requested" });
+        expect(inserted.find(row => row.table === "issue_execution_decisions")?.values)
+          .toMatchObject({ outcome: "changes_requested", createdByRunId: ownerRunId });
+        // The reviewer's own run is stopped as part of handing the task back.
+        expect(mockHeartbeatService.cancelRun).toHaveBeenCalledWith(ownerRunId, "Cancelled before issue reassignment",
+          expect.objectContaining({ errorCode: "issue_reassigned" }));
+      });
+
+      it("still requires the comment when requesting changes", async () => {
+        mockIssueService.getById.mockResolvedValue(reviewIssue([finalStage]));
+
+        const res = await request(createApp(runActor())).patch(`/api/issues/${issueId}`).send({ status: "in_progress" });
+
+        expect(res.status, JSON.stringify(res.body)).toBe(422);
+        expect(mockIssueService.update).not.toHaveBeenCalled();
+        expect(mockHeartbeatService.cancelRun).not.toHaveBeenCalled();
+      });
+
+      it("keeps refusing a change request that would not hand the task to anyone else", async () => {
+        const issue = reviewIssue([finalStage]);
+        mockIssueService.getById.mockResolvedValue({ ...issue,
+          executionState: { ...(issue.executionState as unknown as Record<string, unknown>), returnAssignee: { type: "agent", agentId: ownerAgentId } } });
+
+        const res = await request(createApp(runActor())).patch(`/api/issues/${issueId}`)
+          .send({ status: "in_progress", comment: "Changes requested." });
+
+        expect(res.status, JSON.stringify(res.body)).toBe(409);
+        expect(mockIssueService.update).not.toHaveBeenCalled();
+      });
+
       it("keeps refusing an intermediate approval that would hand the task to the next participant", async () => {
         mockIssueService.getById.mockResolvedValue(reviewIssue([finalStage, laterStage]));
 

@@ -15975,17 +15975,23 @@ export function issueRoutes(
    * The one status-shaped request a run must be able to send is the active
    * review/approval participant's approval (`status: "done"` with its decision
    * comment): no runner tool records a stage decision, so refusing it leaves
-   * the stage pending forever. With `allowStageApproval` the guard returns
+   * the stage pending forever. With `allowStageDecision` the guard returns
    * "defer_final_status" for that request instead of refusing it. The caller
    * records the decision and keeps the task (and the run's lock) in review;
    * the run's own paperclip_finish report then sets the final status.
+   *
+   * The same participant may also request changes (`status: "in_progress"`).
+   * That hands the task to someone else, so this run does not keep the lock:
+   * the ownership change stops it. The guard returns
+   * "require_changes_handoff" and the caller refuses anything that would not
+   * actually record the decision and move the task off this agent.
    */
   async function assertNativeRunKeepsOwnExecutionLock(
     req: Request,
     issue: { companyId: string; status: string; parentId: string | null; assigneeAgentId: string | null; assigneeUserId: string | null; checkoutRunId: string | null; executionRunId: string | null; conversationAgentId?: string | null; conversationUserId?: string | null; executionState?: unknown },
     requestedStatus: unknown = req.body.status,
-    options: { allowStageApproval?: boolean } = {},
-  ): Promise<"defer_final_status" | undefined> {
+    options: { allowStageDecision?: boolean } = {},
+  ): Promise<"defer_final_status" | "require_changes_handoff" | undefined> {
     const runId = req.actor.type === "agent" ? req.actor.runId : null;
     if (!runId || !req.actor.agentId || req.actor.agentId !== issue.assigneeAgentId) return;
     if (runId !== issue.executionRunId && runId !== issue.checkoutRunId) return;
@@ -15998,9 +16004,10 @@ export function issueRoutes(
     const run = await heartbeat.getRun(runId);
     if (!run || run.runtimeMode !== "native" || run.status !== "running"
       || run.agentId !== req.actor.agentId || run.companyId !== issue.companyId) return;
-    if (options.allowStageApproval && requestedStatus === "done" && issue.status === "in_review" &&
+    if (options.allowStageDecision && issue.status === "in_review" &&
         activeExecutionParticipantAgentId(issue) === req.actor.agentId) {
-      return "defer_final_status";
+      if (requestedStatus === "done") return "defer_final_status";
+      if (requestedStatus === "in_progress") return "require_changes_handoff";
     }
     // A blocker that the dependency rules reject anyway keeps its specific
     // error; otherwise the run reports the block with paperclip_block.
@@ -16130,7 +16137,7 @@ export function issueRoutes(
       );
       if (!existing) return;
       if (!(await assertIssueReadAllowed(req, res, existing))) return;
-      const nativeStageApproval = await assertNativeRunKeepsOwnExecutionLock(req, existing, req.body.status, { allowStageApproval: true });
+      const nativeStageDecision = await assertNativeRunKeepsOwnExecutionLock(req, existing, req.body.status, { allowStageDecision: true });
       if (req.body.expectedStatusVersion !== undefined && (
         existing.statusVersion !== req.body.expectedStatusVersion || existing.status !== "backlog"
       )) {
@@ -16835,7 +16842,13 @@ export function issueRoutes(
       }
       Object.assign(updateFields, transition.patch);
       let deferredNativeStageApproval = false;
-      if (nativeStageApproval === "defer_final_status") {
+      if (nativeStageDecision === "require_changes_handoff") {
+        const nextAgentId = transition.patch.assigneeAgentId;
+        const handsOff = transition.decision?.outcome === "changes_requested" &&
+          nextAgentId !== undefined && nextAgentId !== existing.assigneeAgentId;
+        if (!handsOff) throw nativeRunStatusReportedByFinish(req.body.status);
+      }
+      if (nativeStageDecision === "defer_final_status") {
         // Only the final stage's approval is deferred. Anything else this
         // request would do (an intermediate approval that hands the task to the
         // next participant, or no decision at all) keeps the ordinary refusal.
