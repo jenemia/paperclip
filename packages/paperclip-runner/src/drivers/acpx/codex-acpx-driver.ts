@@ -826,6 +826,8 @@ class CodexAcpxSession implements HarnessSession {
   #lastFlushedMessageId: string | null = null;
   /** Claude compaction banners in this session; pairs start and end notices. */
   #compactionCount = 0;
+  /** True while repeated running banners still belong to one compaction. */
+  #compactionRunning = false;
   #compactionGuard: ReturnType<typeof createClaudeCompactionLoopGuard> | null = null;
   #assistantMessageId: string | null = null;
   #workspaceRoots: string[] | null = null;
@@ -1907,7 +1909,8 @@ class CodexAcpxSession implements HarnessSession {
         : null;
       if (banner) {
         // Harness lifecycle text is a status notice, never part of the answer.
-        if (banner.phase === "running") this.#compactionCount += 1;
+        if (banner.phase === "running" && !this.#compactionRunning) this.#compactionCount += 1;
+        if (banner.phase) this.#compactionRunning = banner.phase === "running";
         const noticeId = banner.category === "context_compaction"
           ? `${turnId}:compaction:${this.#compactionCount}`
           : `${turnId}:status:${index}`;
@@ -1935,6 +1938,7 @@ class CodexAcpxSession implements HarnessSession {
         return;
       }
       if (!isReasoning && output.trim().length > 0) {
+        this.#compactionRunning = false;
         this.#compactionGuard?.observeProgress();
       }
       let kimiCommentary: { text: string; itemId: string } | undefined;
@@ -1996,6 +2000,7 @@ class CodexAcpxSession implements HarnessSession {
       this.#flushProgress(turnId);
     }
     if (event.type === "tool_call") {
+      this.#compactionRunning = false;
       this.#compactionGuard?.observeProgress();
     }
     if (event.type === "status" && event.tag === "usage_update") {

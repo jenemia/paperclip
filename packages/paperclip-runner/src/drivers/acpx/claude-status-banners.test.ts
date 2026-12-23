@@ -69,6 +69,20 @@ describe("createClaudeCompactionLoopGuard", () => {
     });
   });
 
+  it("treats repeated running notices as one compaction still in progress", () => {
+    // Claude Code re-sends the `compacting` status every 30s while it writes the summary.
+    const guard = createClaudeCompactionLoopGuard();
+    for (let notice = 0; notice < 5; notice += 1) expect(guard.observeBanner(running)).toBeNull();
+    expect(guard.observeBanner(completed)).toBeNull();
+    expect(guard.tripped).toBeNull();
+  });
+
+  it("trips when one compaction stays running far past its expected duration", () => {
+    const guard = createClaudeCompactionLoopGuard();
+    for (let notice = 0; notice < 19; notice += 1) expect(guard.observeBanner(running)).toBeNull();
+    expect(guard.observeBanner(running)).toMatchObject({ reason: "compaction_loop" });
+  });
+
   it("trips immediately when Claude reports compaction failed", () => {
     const guard = createClaudeCompactionLoopGuard();
     expect(guard.observeBanner(running)).toBeNull();

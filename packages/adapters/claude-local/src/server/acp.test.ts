@@ -2067,6 +2067,20 @@ describe("resolveClaudeAcpBillingIdentity", () => {
 });
 
 describe("createClaudeAcpCompactionLoopGuard", () => {
+  const banner = (text: string) => ({ type: "text_delta" as const, text, stream: "output" as const, tag: "agent_message_chunk" });
+
+  it("treats repeated running notices as one compaction still in progress", () => {
+    const guard = createClaudeAcpCompactionLoopGuard();
+    for (let notice = 0; notice < 5; notice += 1) expect(guard.observeEvent(banner("Compacting..."))).toBeNull();
+    expect(guard.observeEvent(banner("\n\nCompacting completed."))).toBeNull();
+  });
+
+  it("trips when one compaction stays running far past its expected duration", () => {
+    const guard = createClaudeAcpCompactionLoopGuard();
+    for (let notice = 0; notice < 19; notice += 1) expect(guard.observeEvent(banner("Compacting..."))).toBeNull();
+    expect(guard.observeEvent(banner("Compacting..."))).toMatchObject({ code: "context_window_exhausted" });
+  });
+
   it("trips on consecutive unproductive compactions and resets on progress or transient provider failures", () => {
     const guard = createClaudeAcpCompactionLoopGuard();
     expect(guard.observeEvent({ type: "text_delta", text: "Compacting...", stream: "output", tag: "agent_message_chunk" })).toBeNull();

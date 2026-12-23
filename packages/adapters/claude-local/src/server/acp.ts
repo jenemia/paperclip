@@ -399,20 +399,28 @@ const classifyClaudeOutputSafetyNotice: NonNullable<AcpxEngineExecutorOptions["c
 const CLAUDE_TRANSIENT_COMPACTION_ABORT_RE =
   /\b(?:aborted|cancel(?:led|ed)|interrupted|connection|network|timeout|econnreset|overloaded|rate[- ]?limit|too many requests|429|502|503|504|529|service unavailable|temporarily unavailable|try again)\b/i;
 
+// Claude Code re-sends the `compacting` status about every 30s while it writes
+// the summary, so a repeated running notice is the same compaction. This caps
+// one compaction at about ten minutes.
+const CLAUDE_MAX_RUNNING_COMPACTION_NOTICES = 20;
+
 export function createClaudeAcpCompactionLoopGuard(): NonNullable<AcpxEngineExecutorOptions["createCompactionLoopGuard"]> extends () => infer R ? R : never {
   let compactionsWithoutProgress = 0;
+  let runningNotices = 0;
   return {
     observeEvent(event) {
       if (event.type === "tool_call") {
         compactionsWithoutProgress = 0;
+        runningNotices = 0;
         return null;
       }
       if (event.type !== "text_delta" || event.stream === "thought") return null;
       const messageId = typeof event.messageId === "string" && event.messageId ? event.messageId : null;
       const trimmed = event.text.trim();
       if (!messageId && trimmed === "Compacting...") {
-        compactionsWithoutProgress += 1;
-        if (compactionsWithoutProgress >= 2) {
+        runningNotices += 1;
+        if (runningNotices === 1) compactionsWithoutProgress += 1;
+        if (compactionsWithoutProgress >= 2 || runningNotices >= CLAUDE_MAX_RUNNING_COMPACTION_NOTICES) {
           return {
             code: "context_window_exhausted",
             message:
@@ -423,6 +431,7 @@ export function createClaudeAcpCompactionLoopGuard(): NonNullable<AcpxEngineExec
         return null;
       }
       if (!messageId && trimmed.startsWith("Compacting failed")) {
+        runningNotices = 0;
         const detail = trimmed.slice("Compacting failed".length).replace(/^[:.]\s*/, "");
         if (CLAUDE_TRANSIENT_COMPACTION_ABORT_RE.test(detail)) {
           compactionsWithoutProgress = Math.max(0, compactionsWithoutProgress - 1);
@@ -435,6 +444,7 @@ export function createClaudeAcpCompactionLoopGuard(): NonNullable<AcpxEngineExec
             + "The session has been reset so the next run continues fresh with a summary of progress.",
         };
       }
+      if (trimmed.length > 0) runningNotices = 0;
       if (trimmed.length > 0 && (messageId !== null || trimmed !== "Compacting completed.")) {
         compactionsWithoutProgress = 0;
       }
