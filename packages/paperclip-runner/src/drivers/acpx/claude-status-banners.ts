@@ -38,22 +38,34 @@ export function isClaudeContextWindowExhaustedText(text: string): boolean {
 }
 
 /**
- * Detects when Claude enters an unproductive compaction loop (repeated
- * "Compacting..." banners with no tool call or assistant output in between)
- * or fails compaction because the conversation no longer fits in the window.
+ * Claude Code re-sends the `compacting` status about every 30s while it writes
+ * the summary, so a repeated running notice is the same compaction. This caps
+ * one compaction at about ten minutes.
+ */
+const MAX_RUNNING_NOTICES = 20;
+
+/**
+ * Detects when Claude enters an unproductive compaction loop (compactions that
+ * start again with no tool call or assistant output in between), stays in one
+ * compaction far too long, or fails compaction because the conversation no
+ * longer fits in the window.
  */
 export function createClaudeCompactionLoopGuard(options?: { maxUnproductiveCompactions?: number }) {
   const maxUnproductive = Math.max(2, options?.maxUnproductiveCompactions ?? 2);
   let compactionsWithoutProgress = 0;
+  let runningNotices = 0;
   let tripped: ClaudeCompactionLoopTrip | null = null;
 
   return {
     observeProgress(): void {
       compactionsWithoutProgress = 0;
+      runningNotices = 0;
     },
     observeBanner(banner: ClaudeStatusBanner): ClaudeCompactionLoopTrip | null {
       if (tripped || banner.category !== "context_compaction") return null;
+      if (banner.phase === "completed") runningNotices = 0;
       if (banner.phase === "failed") {
+        runningNotices = 0;
         if (TRANSIENT_COMPACTION_ABORT_RE.test(banner.summary)) {
           compactionsWithoutProgress = Math.max(0, compactionsWithoutProgress - 1);
           return null;
@@ -69,12 +81,15 @@ export function createClaudeCompactionLoopGuard(options?: { maxUnproductiveCompa
         return tripped;
       }
       if (banner.phase === "running") {
-        compactionsWithoutProgress += 1;
-        if (compactionsWithoutProgress >= maxUnproductive) {
+        runningNotices += 1;
+        if (runningNotices === 1) compactionsWithoutProgress += 1;
+        if (compactionsWithoutProgress >= maxUnproductive || runningNotices >= MAX_RUNNING_NOTICES) {
           tripped = {
             code: CONTEXT_WINDOW_EXHAUSTED_ERROR_CODE,
             reason: "compaction_loop",
-            detail: `Compaction repeated ${compactionsWithoutProgress} times without progress.`,
+            detail: runningNotices >= MAX_RUNNING_NOTICES
+              ? `Compaction did not finish after ${runningNotices} status notices.`
+              : `Compaction repeated ${compactionsWithoutProgress} times without progress.`,
             message:
               "This session's context window is full and repeated compaction could not free enough space. "
               + "The session has been reset so the next run continues fresh with a summary of progress.",

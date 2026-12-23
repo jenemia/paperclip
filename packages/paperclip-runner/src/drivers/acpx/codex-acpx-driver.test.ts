@@ -510,6 +510,27 @@ describe("Codex ACPX harness driver", () => {
     await session.close({ reason: "compaction loop broken" });
   });
 
+  it("keeps a slow Claude compaction running across repeated status notices", async () => {
+    const fixture = driverFixture({ agent: "claude", model: "claude-sonnet-5-5" }, {
+      runtimeEvents: [
+        { type: "text_delta", stream: "output", tag: "agent_message_chunk", text: "Compacting..." },
+        { type: "text_delta", stream: "output", tag: "agent_message_chunk", text: "Compacting..." },
+        { type: "text_delta", stream: "output", tag: "agent_message_chunk", text: "Compacting..." },
+        { type: "text_delta", stream: "output", tag: "agent_message_chunk", text: "\n\nCompacting completed." },
+        { type: "text_delta", stream: "output", messageId: "m1", text: "Finished." },
+      ],
+    });
+    const session = await fixture.driver.openSession({ runId: "run-claude-slow-compact", normalizedSessionId: "session-1", workingDirectory: "/workspace" });
+    await session.startTurn({ message: { role: "user", text: "Continue" } });
+    fixture.finishTurn({ status: "completed" });
+    const events = await collectUntil(session.events(), "turn.completed");
+    for (const event of events) validatePrpEvent(event);
+    expect(fixture.host.interruptActiveTurn).not.toHaveBeenCalled();
+    const notices = events.filter(e => e.eventType === "provider.notice.recorded");
+    expect(new Set(notices.map(e => e.payload.noticeId)).size).toBe(1);
+    await session.close({ reason: "slow compaction completed" });
+  });
+
   it("allows repeated Claude compactions when real tool progress occurs between them", async () => {
     const fixture = driverFixture({ agent: "claude", model: "claude-sonnet-5-5" }, {
       runtimeEvents: [
