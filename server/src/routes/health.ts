@@ -504,7 +504,9 @@ export function healthRoutes(
         bootstrapInviteActive,
         ...(redactedDatabaseBackup ? { databaseBackup: redactedDatabaseBackup } : {}),
         ...(redactedWarnings ? { warnings: redactedWarnings } : {}),
-        ...(devServer ? { devServer } : {}),
+        // Only the dev runner's token reaches `devServer` here. The runner drops a
+        // restart request unless it can match the process start to the request.
+        ...(devServer ? { devServer, serverInfo: { processStartedAt: serverInfo.processStartedAt } } : {}),
         // Token-authorized probe on an otherwise redacted response: the control
         // plane needs readiness without a board session, and nothing else about
         // this instance becomes visible.

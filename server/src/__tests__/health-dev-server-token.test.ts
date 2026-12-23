@@ -124,6 +124,8 @@ describe("GET /health dev-server supervisor access", () => {
           waitingForIdle: false,
           lastRestartAt: "2026-03-20T11:30:00.000Z",
         },
+        // The runner compares this with the restart request before it restarts.
+        serverInfo: { processStartedAt: "2026-03-20T11:00:00.000Z" },
       });
     } finally {
       if (previousFile === undefined) {
