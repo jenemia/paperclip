@@ -280,6 +280,7 @@ import {
   assertExpectedExecutionStageMatch,
   buildInitialIssueMonitorFields,
   normalizeIssueExecutionPolicy,
+  parseIssueExecutionState,
 } from "./issue-execution-policy.js";
 import { assertQualityReviewPolicyMutation, assertQualityReviewPolicyReuse, assertRequiredQualityReviewComplete, requiredQualityReview } from "./required-quality-review.js";
 import { instanceSettingsService } from "./instance-settings.js";
@@ -321,6 +322,7 @@ import {
   issueTreeControlService,
   type ActiveIssueTreePauseHoldGate,
 } from "./issue-tree-control.js";
+import { getExecutionBlocker } from "./execution-blocker.js";
 import {
   parseIssueGraphLivenessIncidentKey,
   RECOVERY_ORIGIN_KINDS,
@@ -14656,6 +14658,61 @@ export function issueService(db: Db) {
         const [enriched] = await withIssueLabels(tx, [removedIssue]);
         return enriched;
       }),
+
+    /**
+     * A reviewer's or approver's own blocker leaves the task Blocked with its
+     * stage still pending, and no checkout touches a pending stage. Put it back
+     * in review for the run that was woken, so that run can record its
+     * decision. The run's execution lock and the stage itself are unchanged.
+     * Returns null when the task is no longer eligible.
+     */
+    resumeBlockedReview: async (input: {
+      companyId: string;
+      issueId: string;
+      agentId: string;
+      runId: string;
+    }) => {
+      const { companyId, issueId, agentId, runId } = input;
+      if (await treeControlSvc.getActivePauseHoldGate(companyId, issueId)) return null;
+      if (await getExecutionBlocker(db, companyId, issueId, { recoveryHoldOnly: true })) return null;
+      return db.transaction(async (tx) => {
+        const current = await tx
+          .select({
+            status: issues.status,
+            assigneeAgentId: issues.assigneeAgentId,
+            executionState: issues.executionState,
+            executionRunId: issues.executionRunId,
+          })
+          .from(issues)
+          .where(and(eq(issues.id, issueId), eq(issues.companyId, companyId)))
+          .for("update")
+          .then((rows) => rows[0] ?? null);
+        if (!current || current.status !== "blocked" || current.assigneeAgentId !== agentId) return null;
+        if (current.executionRunId && current.executionRunId !== runId) return null;
+        const state = parseIssueExecutionState(current.executionState);
+        if (state?.status !== "pending" || state.currentParticipant?.agentId !== agentId) return null;
+        const readiness = await listIssueDependencyReadinessMap(tx, companyId, [issueId]);
+        if (readiness.get(issueId)?.isDependencyReady === false) return null;
+        await Promise.all([
+          notifyStatusCardIssueChange(tx, companyId),
+          notifyIssueAttentionRetentionWork(tx, { companyId, issueId }),
+          notifyDeliveryWork(tx, DELIVERY_QUEUES.issueMonitors),
+          notifyRoutineExecutionStatus(tx, issueId),
+        ]);
+        return tx
+          .update(issues)
+          .set({
+            status: "in_review",
+            unblockDescriptor: null,
+            blockedTransitionAt: null,
+            blockedOwnerNotifiedAt: null,
+            updatedAt: new Date(),
+          })
+          .where(and(eq(issues.id, issueId), eq(issues.companyId, companyId)))
+          .returning()
+          .then((rows) => rows[0] ?? null);
+      });
+    },
 
     checkout: async (
       id: string,
