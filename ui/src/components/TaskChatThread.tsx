@@ -218,6 +218,7 @@ import {
 } from "@/lib/issue-artifacts";
 import { heartbeatsApi, type RuntimeRequestResolution } from "@/api/heartbeats";
 import { issuesApi } from "@/api/issues";
+import { TaskCompletionStats } from "@/components/task-chat/TaskCompletionStats";
 import { queryKeys } from "@/lib/queryKeys";
 import { useQueryClient } from "@tanstack/react-query";
 import { TaskChatPresentationProvider } from "@/components/task-chat/presentation-mode";
@@ -2700,6 +2701,8 @@ export function TaskChatThread(props: TaskChatThreadProps) {
       : null;
   // A running (or still settling) turn lives outside the chronological body.
   // Its task cards follow that same tail until the complete turn takes over.
+  const showCompletionStats =
+    issueStatus === "done" && Boolean(issueId) && !conversationMode && !tailRunId;
   const [threadItems, tailTaskCreationItems] = useMemo<[TaskChatItem[], TaskChatItem[]]>(() => {
     if (!coordinatorEnabled || !tailRunId) return [items, []];
     const body: TaskChatItem[] = [];
@@ -3917,7 +3920,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
                         tail={
                           tailRunId ||
                           optimisticRunnerStartup ||
-                          bottomBlockerLinks || conversationMode ? (
+                          bottomBlockerLinks || conversationMode || showCompletionStats ? (
                             <>
                               {tailRunId || optimisticRunnerStartup ? (
                                 <div className="group/runner" data-testid="task-chat-live-transcript">
@@ -4016,6 +4019,7 @@ export function TaskChatThread(props: TaskChatThreadProps) {
                                     : item.kind === "interaction" ? renderInteraction(item) : null}
                                 </div>
                               ))}
+                              {showCompletionStats ? <TaskCompletionStats issueId={issueId!} /> : null}
                               {bottomBlockerLinks}
                               {conversationMode ? queuedMessages : null}
                             </>
