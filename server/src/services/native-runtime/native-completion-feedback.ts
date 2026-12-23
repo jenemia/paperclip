@@ -242,7 +242,7 @@ export async function nativeCompletionFeedback(
     // would leave the stage pending with nobody left to decide it.
     const stageType = typeof stage.currentStageType === "string" ? stage.currentStageType : "review";
     throw new Error(`You are the active ${stageType} participant on this task. A finish report does not record your ${stageType} decision, so this report was not accepted. ` +
-      `To approve, record the decision first with paperclip_call_api operationId "PATCH /api/issues/{id}" for this task and {"status":"done","comment":"<your decision and the evidence you checked>"}, then report this run with paperclip_finish. ` +
+      `To approve, record the decision first with paperclip_call_api operationId "PATCH /api/issues/{id}" for this task and {"status":"done","comment":"<your decision and the evidence you checked>"}, then report this run with paperclip_finish. If another agent reviews or approves after you, that call hands the task on and ends this run, so no report is needed. ` +
       "To request changes, send the same call with {\"status\":\"in_progress\",\"comment\":\"<the changes required>\"}; that returns the task to its executor and ends this run, so no report is needed. " +
       "If you cannot decide, report the concrete blocker with paperclip_block.");
   }
