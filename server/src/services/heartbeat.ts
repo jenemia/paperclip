@@ -814,6 +814,20 @@ export function shouldAutoCheckoutIssueForWake(input: {
   return true;
 }
 
+/**
+ * A pending stage is never checked out, so a reviewer or approver whose own
+ * blocker left the task Blocked needs it put back in review to decide. The same
+ * wake rules as checkout apply.
+ */
+export function shouldResumeBlockedReviewForWake(
+  input: Parameters<typeof shouldAutoCheckoutIssueForWake>[0],
+) {
+  if (input.issueStatus !== "blocked") return false;
+  const state = parseIssueExecutionState(input.issueExecutionState);
+  if (state?.status !== "pending" || state.currentParticipant?.agentId !== input.agentId) return false;
+  return shouldAutoCheckoutIssueForWake({ ...input, issueExecutionState: null });
+}
+
 export function resolvedInteractionCheckoutExpectedStatuses() {
   // A resolved interaction authorizes a new provider turn. Review describes
   // the idle handoff state; once this turn acquires execution it must become
@@ -2762,6 +2776,38 @@ export function heartbeatService(
         } catch (error) {
           await checkoutOverlappedPrefetch.drain();
           throw error;
+        }
+      }
+      if (
+        issueId &&
+        issueContext &&
+        !dependencyResponse &&
+        shouldResumeBlockedReviewForWake({
+          contextSnapshot: context,
+          issueStatus: issueContext.status,
+          issueAssigneeAgentId: issueContext.assigneeAgentId,
+          issueExecutionState: issueContext.executionState,
+          isDependencyReady: issueDependencyReadiness?.isDependencyReady ?? true,
+          agentId: agent.id,
+        })
+      ) {
+        const resumed = await timePreparation("issue_checkout", () => issuesSvc.resumeBlockedReview({
+          companyId: agent.companyId, issueId, agentId: agent.id, runId: run.id,
+        }));
+        if (resumed) {
+          await logActivity(db, {
+            companyId: agent.companyId,
+            actorType: "system",
+            actorId: "heartbeat",
+            agentId: agent.id,
+            runId: run.id,
+            action: "issue.updated",
+            entityType: "issue",
+            entityId: issueId,
+            details: { status: "in_review", previousStatus: "blocked", reason: "blocked_review_resumed",
+              _previous: { status: "blocked" } },
+          });
+          issueContext = await timePreparation("issue_context", () => getIssueExecutionContext(agent.companyId, issueId));
         }
       }
       if (
