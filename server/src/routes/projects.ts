@@ -38,7 +38,7 @@ import { accessService, projectService, logActivity, workspaceOperationService }
 import { badRequest, conflict, forbidden, unprocessable } from "../errors.js";
 import { externalObjectService } from "../services/external-objects.js";
 import { instanceSettingsService } from "../services/instance-settings.js";
-import { listHostFolders } from "../services/host-folders.js";
+import { createHostFolder, listHostFolders } from "../services/host-folders.js";
 import { assertManagedSandboxAllowsHostWorkspaceCommand, assertManagedSandboxAllowsHostWorkspaceFolder, managedSandboxFloorActive } from "../services/managed-sandbox-host-floor.js";
 import { assertBoard, assertCompanyAccess, getAccessibleResource, getActorInfo } from "./authz.js";
 import { ensureProjectAccessMember } from "../services/projects.js";
@@ -59,6 +59,7 @@ import { getTelemetryClient } from "../telemetry.js";
 import { appendWithCap } from "../adapters/utils.js";
 import { secretService } from "../services/secrets.js";
 
+const createHostFolderSchema = z.object({ parentPath: z.string().trim().min(1), name: z.string().trim().min(1) }).strict();
 const WORKSPACE_CONTROL_OUTPUT_MAX_CHARS = 256 * 1024;
 const SHARED_WORKSPACE_STOP_AND_RESTART_ACTIONS = new Set(["stop", "restart"]);
 
@@ -453,8 +454,7 @@ export function projectRoutes(db: Db) {
   // Browse folders on the execution host to pick a project's local folder.
   // Board operators only: an agent has no business walking the host, and on a
   // shared instance only the local operator or an instance admin may.
-  router.get("/companies/:companyId/host-folders", async (req, res) => {
-    const companyId = req.params.companyId as string;
+  async function assertHostFolderAccess(req: Request, companyId: string) {
     assertCompanyAccess(req, companyId);
     assertBoard(req);
     if (req.actor.source !== "local_implicit" && !req.actor.isInstanceAdmin) {
@@ -463,8 +463,31 @@ export function projectRoutes(db: Db) {
     if (await managedSandboxFloorActive(instanceSettings)) {
       throw unprocessable("Host folders are unavailable while every agent runs in the managed sandbox");
     }
+  }
+
+  router.get("/companies/:companyId/host-folders", async (req, res) => {
+    await assertHostFolderAccess(req, req.params.companyId as string);
     const requestedPath = typeof req.query.path === "string" ? req.query.path : undefined;
     res.json(await listHostFolders(requestedPath, { showHidden: req.query.showHidden === "true" }));
+  });
+
+  router.post("/companies/:companyId/host-folders", validate(createHostFolderSchema), async (req, res) => {
+    const companyId = req.params.companyId as string;
+    await assertHostFolderAccess(req, companyId);
+    const { parentPath, name } = req.body as z.infer<typeof createHostFolderSchema>;
+    const folder = await createHostFolder(parentPath, name);
+    const actor = getActorInfo(req);
+    await logActivity(db, {
+      companyId,
+      actorType: actor.actorType,
+      actorId: actor.actorId,
+      agentId: actor.agentId,
+      action: "host_folder.created",
+      entityType: "company",
+      entityId: companyId,
+      details: { path: folder.path },
+    });
+    res.status(201).json(folder);
   });
 
   router.get("/companies/:companyId/project-environments", async (req, res) => {

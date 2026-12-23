@@ -1577,6 +1577,8 @@ const BOARD_ONLY_OPERATIONS = new Set([
   ...mcpSkillsBoardOperations.map(([method, path]) => `${method.toUpperCase()} ${path}`),
   "POST /api/companies/{companyId}/ai-connections/local/attempts/{sessionId}/code",
 
+  // Host folder creation is board-only (assertHostFolderAccess in routes/projects.ts).
+  "POST /api/companies/{companyId}/host-folders",
   "GET /api/companies/{companyId}/project-repositories",
   "PUT /api/projects/{id}/repositories",
   "GET /api/companies/{companyId}/project-git-authorizations",
@@ -5715,6 +5717,22 @@ registry.registerPath({
       error: z.string().nullable(),
     })),
     401: r.unauthorized, 403: r.forbidden,
+  },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/companies/{companyId}/host-folders",
+  tags: ["projects"],
+  summary: "Create a folder on the execution host",
+  description: "Board-only, for the local operator or an instance admin. Creates one folder directly inside an existing folder. Unavailable while every agent runs in the managed sandbox.",
+  request: {
+    params: z.object({ companyId: z.string() }),
+    body: jsonBody(z.object({ parentPath: z.string(), name: z.string() }).strict()),
+  },
+  responses: {
+    201: r.ok(z.object({ path: z.string() })),
+    400: r.badRequest, 401: r.unauthorized, 403: r.forbidden, 404: r.notFound, 409: r.conflict, 422: r.unprocessable,
   },
 });
 

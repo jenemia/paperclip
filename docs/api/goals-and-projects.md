@@ -189,3 +189,15 @@ GET /api/projects/{projectId}/workspaces
 PATCH /api/projects/{projectId}/workspaces/{workspaceId}
 DELETE /api/projects/{projectId}/workspaces/{workspaceId}
 ```
+
+### Create a Host Folder
+
+```
+POST /api/companies/{companyId}/host-folders
+{
+  "parentPath": "/Users/me/projects",
+  "name": "new-game"
+}
+```
+
+Creates one folder directly inside an existing folder on the machine where Paperclip runs, and returns its absolute `path`. Use that path as a workspace `cwd`. Only the local operator or an instance admin can call this. It returns `409` if the name already exists.

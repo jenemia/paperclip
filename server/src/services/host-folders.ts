@@ -2,13 +2,13 @@ import { existsSync } from "node:fs";
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { badRequest, forbidden, notFound } from "../errors.js";
+import { badRequest, conflict, forbidden, notFound } from "../errors.js";
 
 /**
  * Folder listing on the execution host, for choosing a project's local folder
  * from any browser. A browser cannot hand a page the absolute path of a folder
  * it picked, and the browser is often on another device than the host, so the
- * board browses the host's folders through the server instead.
+ * board browses the host's folders, and adds new ones, through the server instead.
  */
 
 export interface HostFolderEntry {
@@ -36,15 +36,43 @@ async function isDirectory(fullPath: string): Promise<boolean> {
   }
 }
 
+function resolveHostFolder(requestedPath: string | undefined, home: string): string {
+  const raw = requestedPath?.trim() || home;
+  const expanded = raw === "~" ? home : raw.startsWith("~/") ? path.join(home, raw.slice(2)) : raw;
+  if (!path.isAbsolute(expanded)) throw badRequest("Folder path must be absolute");
+  return path.resolve(expanded);
+}
+
+/** Create one folder directly inside an existing folder and return its path. */
+export async function createHostFolder(
+  parentPath: string,
+  requestedName: string,
+  opts: { home?: string } = {},
+): Promise<{ path: string }> {
+  const parent = resolveHostFolder(parentPath, opts.home ?? os.homedir());
+  const name = requestedName.trim();
+  // A single path segment only, so the new folder always lands inside the parent.
+  if (!name || name === "." || name === ".." || /[/\\\0]/.test(name)) throw badRequest("Enter a valid folder name");
+  const target = path.join(parent, name);
+  try {
+    await fs.mkdir(target);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === "EEXIST") throw conflict("A file or folder with this name already exists");
+    if (code === "ENOENT" || code === "ENOTDIR") throw notFound("Folder not found");
+    if (code === "EACCES" || code === "EPERM" || code === "EROFS") throw forbidden("Paperclip cannot create a folder here");
+    if (code === "ENAMETOOLONG" || code === "EINVAL") throw badRequest("Enter a valid folder name");
+    throw error;
+  }
+  return { path: target };
+}
+
 export async function listHostFolders(
   requestedPath: string | undefined,
   opts: { showHidden?: boolean; home?: string } = {},
 ): Promise<HostFolderListing> {
   const home = opts.home ?? os.homedir();
-  const raw = requestedPath?.trim() || home;
-  const expanded = raw === "~" ? home : raw.startsWith("~/") ? path.join(home, raw.slice(2)) : raw;
-  if (!path.isAbsolute(expanded)) throw badRequest("Folder path must be absolute");
-  const target = path.resolve(expanded);
+  const target = resolveHostFolder(requestedPath, home);
 
   let dirents;
   try {

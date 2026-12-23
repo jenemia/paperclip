@@ -31,6 +31,8 @@ export const projectsApi = {
       : api.get<ProjectEnvironmentOptions>(`/companies/${companyId}/project-environments`),
   hostFolders: (companyId: string, path?: string) =>
     api.get<HostFolderListing>(`/companies/${companyId}/host-folders${path ? `?path=${encodeURIComponent(path)}` : ""}`),
+  createHostFolder: (companyId: string, parentPath: string, name: string) =>
+    api.post<{ path: string }>(`/companies/${companyId}/host-folders`, { parentPath, name }),
   gitAuthorizationOptions: (companyId: string) => api.get<ProjectGitAuthorization["options"]>(`/companies/${companyId}/project-git-authorizations`),
   gitAuthorization: (id: string) => api.get<ProjectGitAuthorization>(projectPath(id, undefined, "/git-authorization")),
   setGitAuthorization: (id: string, grantId: string | null) => api.put<ProjectGitAuthorization>(projectPath(id, undefined, "/git-authorization"), { grantId }),
