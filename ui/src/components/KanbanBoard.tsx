@@ -20,6 +20,7 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { StatusIcon } from "./StatusIcon";
+import { taskBoardStatus } from "@/lib/task-status-presentation";
 import { PriorityIcon } from "./PriorityIcon";
 import { SHOW_TASK_PRIORITY_UI } from "../lib/ui-flags";
 import { Identity } from "./Identity";
@@ -42,16 +43,19 @@ export const KANBAN_COLUMN_INITIAL_VISIBLE_LIMIT = KANBAN_COLUMN_DEFAULT_PAGE_SI
 export const KANBAN_COLUMN_REVEAL_INCREMENT = KANBAN_COLUMN_DEFAULT_PAGE_SIZE;
 export const KANBAN_COLD_STATUSES = ["backlog", "done", "cancelled"] as const;
 
+type BoardStatus = IssueDisplayStatus | "waiting";
+
 export const boardStatuses = [
   "backlog",
   "todo",
   "in_progress",
   "monitoring",
   "in_review",
+  "waiting",
   "blocked",
   "done",
   "cancelled",
-] as const satisfies readonly IssueDisplayStatus[];
+] as const satisfies readonly BoardStatus[];
 
 const defaultKanbanColumnTone = {
   rail: "border-border bg-muted/20",
@@ -66,7 +70,7 @@ const defaultKanbanColumnTone = {
 // Every column carries a status-hued tint (matching the app-wide status
 // vocabulary: gray backlog, amber todo, blue in-progress, violet review,
 // red blocked, green done) so no column reads as accidentally unstyled.
-export const kanbanColumnTones: Partial<Record<IssueDisplayStatus, typeof defaultKanbanColumnTone>> = {
+export const kanbanColumnTones: Partial<Record<BoardStatus, typeof defaultKanbanColumnTone>> = {
   backlog: {
     rail: "border-border bg-muted/30",
     railOver: uiStyle("bg-muted/50 ring-1 ring-neutral-400/25", "bg-muted/50 ring-1 ring-muted-foreground/30"),
@@ -86,6 +90,15 @@ export const kanbanColumnTones: Partial<Record<IssueDisplayStatus, typeof defaul
     card: "",
   },
   in_progress: {
+    rail: uiStyle("border-blue-500/25 bg-blue-50/60 dark:bg-blue-950/20", "border-info/25 bg-info-surface"),
+    railOver: uiStyle("bg-blue-100/70 ring-1 ring-blue-500/25 dark:bg-blue-950/35", "bg-info/15 ring-1 ring-info/50"),
+    header: uiStyle("text-blue-700 dark:text-blue-300", issueStatusText.in_progress),
+    count: uiStyle("text-blue-700/65 dark:text-blue-300/65", issueStatusText.in_progress),
+    body: uiStyle("bg-blue-50/45 ring-1 ring-inset ring-blue-500/15 dark:bg-blue-950/15", "bg-info-surface/60 ring-1 ring-inset ring-info/15"),
+    bodyOver: uiStyle("bg-blue-100/70 ring-1 ring-inset ring-blue-500/25 dark:bg-blue-950/30", "bg-info/15 ring-1 ring-inset ring-info/50"),
+    card: "",
+  },
+  waiting: {
     rail: uiStyle("border-blue-500/25 bg-blue-50/60 dark:bg-blue-950/20", "border-info/25 bg-info-surface"),
     railOver: uiStyle("bg-blue-100/70 ring-1 ring-blue-500/25 dark:bg-blue-950/35", "bg-info/15 ring-1 ring-info/50"),
     header: uiStyle("text-blue-700 dark:text-blue-300", issueStatusText.in_progress),
@@ -132,7 +145,7 @@ export const kanbanColumnTones: Partial<Record<IssueDisplayStatus, typeof defaul
   },
 };
 
-export function getKanbanColumnTone(status: IssueDisplayStatus) {
+export function getKanbanColumnTone(status: BoardStatus) {
   return kanbanColumnTones[status === "monitoring" ? "in_progress" : status] ?? defaultKanbanColumnTone;
 }
 
@@ -142,10 +155,13 @@ function statusLabel(status: string): string {
 
 export function resolveKanbanTargetStatus(overId: string, issues: Issue[]): IssueStatus | null {
   if ((boardStatuses as readonly string[]).includes(overId)) {
-    return overId === "monitoring" ? null : overId as IssueStatus;
+    // Derived lanes: a task cannot be dropped into them.
+    return overId === "monitoring" || overId === "waiting" ? null : overId as IssueStatus;
   }
   const target = issues.find((issue) => issue.id === overId);
-  return target?.displayStatus === "monitoring" ? null : target?.status ?? null;
+  if (!target) return null;
+  const lane = taskBoardStatus(target);
+  return lane === "monitoring" || lane === "waiting" ? null : target.status;
 }
 
 interface Agent {
@@ -183,7 +199,7 @@ function KanbanColumn({
   revealIncrement,
   onShowMore,
 }: {
-  status: IssueDisplayStatus;
+  status: BoardStatus;
   issues: Issue[];
   agents?: Agent[];
   projectById?: KanbanBoardProps["projectById"];
@@ -195,7 +211,7 @@ function KanbanColumn({
   revealIncrement: number;
   onShowMore: () => void;
 }) {
-  const { setNodeRef, isOver } = useDroppable({ id: status, disabled: status === "monitoring" });
+  const { setNodeRef, isOver } = useDroppable({ id: status, disabled: status === "monitoring" || status === "waiting" });
 
   const isEmpty = issues.length === 0;
   const visibleIssues = collapsed ? [] : issues.slice(0, visibleCount);
@@ -436,12 +452,12 @@ export function KanbanBoard({
   );
 
   const columnIssues = useMemo(() => {
-    const grouped: Record<IssueDisplayStatus, Issue[]> = {} as Record<IssueDisplayStatus, Issue[]>;
+    const grouped = {} as Record<BoardStatus, Issue[]>;
     for (const status of boardStatuses) {
       grouped[status] = [];
     }
     for (const issue of issues) {
-      const status = issue.displayStatus ?? issue.status;
+      const status: BoardStatus = taskBoardStatus(issue);
       if (grouped[status]) {
         grouped[status].push(issue);
       }

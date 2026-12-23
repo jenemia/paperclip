@@ -68,6 +68,12 @@ const PATTERNS: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
   [/^(\d[\d,]*) files?$/, (m) => `파일 ${m[1]}개`],
   [/^(\d[\d,]*) runs?$/, (m) => `실행 ${m[1]}회`],
   [/^(\d[\d,]*) issues?$/, (m) => `이슈 ${m[1]}개`],
+  // Blocked tasks whose blockers are progressing read as waiting, not stuck.
+  [/^Waiting · ([A-Z][A-Z0-9]*-\d+)$/, (m) => `대기 중 · ${m[1]}`],
+  [/^Waiting · ([A-Z][A-Z0-9]*-\d+) \+(\d+)$/, (m) => `대기 중 · ${m[1]} 외 ${m[2]}건`],
+  [/^Blocked · (?:covered by active dependency|waiting on active sub-task) ([A-Z][A-Z0-9]*-\d+)$/, (m) => `대기 중 · ${m[1]} 완료를 기다리는 중`],
+  [/^Blocked · covered by (\d+) active dependencies$/, (m) => `대기 중 · 앞 작업 ${m[1]}개를 기다리는 중`],
+  [/^Blocked · waiting on (\d+) active sub-tasks$/, (m) => `대기 중 · 하위 작업 ${m[1]}개를 기다리는 중`],
   [/^(\d+)m ago$/, (m) => `${m[1]}분 전`],
   [/^(\d+)h ago$/, (m) => `${m[1]}시간 전`],
   [/^(\d+)d ago$/, (m) => `${m[1]}일 전`],

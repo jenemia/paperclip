@@ -18,7 +18,7 @@ import { createIssueDetailPath, withIssueDetailHeaderSeed } from "@/lib/issueDet
 import { getIssueDetailQueryOptions, ISSUE_DETAIL_STALE_TIME_MS } from "@/lib/issueDetailCache";
 import { queryKeys } from "@/lib/queryKeys";
 import { Link } from "@/lib/router";
-import { taskStatusIconProps, taskStatusLabel } from "@/lib/task-status-presentation";
+import { taskStatusIconProps, taskStatusLabel, taskWaitingLabel } from "@/lib/task-status-presentation";
 import { timeAgo } from "@/lib/timeAgo";
 import { cn } from "@/lib/utils";
 
@@ -145,7 +145,7 @@ export function TaskPanelReader({ taskRef }: { taskRef: string }) {
       <header className="flex flex-col gap-2.5 border-b border-border pb-4">
         <div className="flex items-center gap-2 text-xs text-muted-foreground">
           <StatusIcon {...taskStatusIconProps(issue)} size="sm" className="shrink-0" />
-          <span className="text-foreground">{taskStatusLabel(status)}</span>
+          <span className="text-foreground">{taskWaitingLabel(status, issue.blockerAttention) ?? taskStatusLabel(status)}</span>
           <span aria-hidden>·</span>
           <span className="font-mono">{pathId === issue.id ? issue.id.slice(0, 8) : pathId}</span>
           <time className="ml-auto tabular-nums" dateTime={new Date(issue.updatedAt).toISOString()}>

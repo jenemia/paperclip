@@ -11,7 +11,7 @@ import {
 } from "@/lib/issueDetailBreadcrumb";
 import { Link } from "@/lib/router";
 import { taskPanelPathId, taskPanelVisibleStatus, type TaskPanelBrowseTask } from "@/lib/task-panel-browse";
-import { taskStatusIconProps, taskStatusLabel } from "@/lib/task-status-presentation";
+import { taskStatusIconProps, taskStatusLabel, taskWaitingLabel } from "@/lib/task-status-presentation";
 import { timeAgo } from "@/lib/timeAgo";
 import { cn } from "@/lib/utils";
 
@@ -114,7 +114,7 @@ export function TaskBrowseRow({
             ANALYTICS_WORK_CONTENT_CLASS,
           )}
         >
-          <span className="sr-only">{taskStatusLabel(taskPanelVisibleStatus(task))}: </span>
+          <span className="sr-only">{taskWaitingLabel(task.status, task.blockerAttention) ?? taskStatusLabel(taskPanelVisibleStatus(task))}: </span>
           {task.title}
         </Link>
         <TaskBrowseMeta task={task} assigneeName={assigneeName}>
