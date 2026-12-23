@@ -66,7 +66,7 @@ export function createProviderLimitWait(db: Db, deps: ProviderLimitWaitDependenc
    * another account, or whose limited account was revoked, has none.
    */
   async function readProviderLimitCooldown(run: HeartbeatRun, agent: Agent, options: {
-    sshAuthentication?: SshAuthentication; quotaScope?: string;
+    sshAuthentication?: SshAuthentication; quotaScope?: string; countUnreportedExhaustion?: boolean;
   } = {}) {
     const now = new Date();
     try {
@@ -83,6 +83,7 @@ export function createProviderLimitWait(db: Db, deps: ProviderLimitWaitDependenc
         companyId: run.companyId, agentId: run.agentId, runId: run.id, now,
         credential: await agentProviderLimitCredential(db, agent, run.responsibleUserId, ssh),
         quotaScope,
+        countUnreportedExhaustion: options.countUnreportedExhaustion,
       });
       return cooldown && { cooldown, quotaScope };
     } catch (err) {

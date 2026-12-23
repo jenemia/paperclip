@@ -161,6 +161,11 @@ export async function agentProviderLimitCooldown(db: Db, input: {
   credential: ProviderLimitCredential;
   /** The quota scope being checked (see PROVIDER_QUOTA_SCOPE_CONTEXT_KEY); null or absent is the default quota. */
   quotaScope?: string | null;
+  /**
+   * Also report an exhausted account that named no reset, as out for the default
+   * cooldown. For choosing a fallback model only: it never holds work.
+   */
+  countUnreportedExhaustion?: boolean;
   now: Date;
 }): Promise<AgentProviderLimitCooldown | null> {
   if (isProviderQuotaActionRequired({ resultJson: { providerFailure: input.failure } }, input.now)) return null;
@@ -223,7 +228,14 @@ export async function agentProviderLimitCooldown(db: Db, input: {
     if (enabledAt !== undefined && row.observedAt.getTime() < enabledAt) break;
     const failure = readProviderFailure(row.providerFailure);
     // A newer billing refusal supersedes an older estimate or reported reset.
-    if (isProviderQuotaActionRequired({ resultJson: { providerFailure: failure } }, row.observedAt)) break;
+    if (isProviderQuotaActionRequired({ resultJson: { providerFailure: failure } }, row.observedAt)) {
+      const retryProbeAt = row.observedAt.getTime() + PROVIDER_LIMIT_DEFAULT_COOLDOWN_MS;
+      if (input.countUnreportedExhaustion && (!latest || retryProbeAt > latest.resetAt)) {
+        latest = { resetAt: retryProbeAt, resetReported: false, category: "quota_exhausted", sourceRunId: row.id,
+          grantId: recordedGrantId(row.contextSnapshot) };
+      }
+      break;
+    }
     let recorded = limitEvidence(failure, row.observedAt, row.id);
     if (recorded === null && PROVIDER_LIMIT_ERROR_CODES.includes(row.errorCode ?? "")) {
       const reset = row.retryNotBefore ? Date.parse(row.retryNotBefore) : Number.NaN;

@@ -2053,7 +2053,7 @@ export function heartbeatService(
     },
   });
   const { selectRunModel } = createModelFallbackSelection(db, {
-    readCooldown: (run, agent, quotaScope) => readProviderLimitCooldown(run, agent, { quotaScope }),
+    readCooldown: (run, agent, quotaScope) => readProviderLimitCooldown(run, agent, { quotaScope, countUnreportedExhaustion: true }),
     appendRunEvent,
   });
 

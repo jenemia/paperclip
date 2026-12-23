@@ -88,6 +88,26 @@ export async function readNativeUsageLimitReset(
   /** The current failure, before the run's own result records it. */
   startup?: StartupProviderLimit,
 ): Promise<ProviderLimitReset | null> {
+  const proven = await readProvenLimitFailure(db, run, startup);
+  if (!proven) return null;
+  const { failure, observedAt } = proven;
+  const typed = failure.retryAt ? new Date(failure.retryAt) : null;
+  const reported = typed && Number.isFinite(typed.getTime()) ? typed : parseProviderQuotaClockReset(failure.message, observedAt);
+  // An exhausted allowance without a reset still needs a person; a rate limit passes by itself.
+  const estimated = !reported && failure.category === "rate_limit";
+  const resetAt = estimated ? new Date(observedAt.getTime() + PROVIDER_LIMIT_DEFAULT_COOLDOWN_MS) : reported;
+  if (!resetAt || resetAt.getTime() <= observedAt.getTime()) return null;
+  return { resetAt, observedAt,
+    withinAutomaticWait: resetAt.getTime() - observedAt.getTime() <= PROVIDER_LIMIT_RESUME_MAX_WAIT_MS,
+    ...(estimated ? { estimated: true as const } : {}) };
+}
+
+/** The exhausted-allowance failure the run's durable evidence proves, with or without a reset. */
+async function readProvenLimitFailure(
+  db: Pick<Db, "select">,
+  run: { id: string; companyId: string; resultJson?: unknown; finishedAt?: Date | null; updatedAt?: Date },
+  startup?: StartupProviderLimit,
+): Promise<{ failure: ProviderFailure; observedAt: Date } | null> {
   const [lastTurn] = await db.select({ eventType: heartbeatRunEvents.eventType, payload: heartbeatRunEvents.payload,
     createdAt: heartbeatRunEvents.createdAt })
     .from(heartbeatRunEvents).where(and(
@@ -109,15 +129,14 @@ export async function readNativeUsageLimitReset(
     observedAt = settledAt;
   }
   if (!failure || !LIMIT_CATEGORIES.includes(failure.category)) return null;
-  const typed = failure.retryAt ? new Date(failure.retryAt) : null;
-  const reported = typed && Number.isFinite(typed.getTime()) ? typed : parseProviderQuotaClockReset(failure.message, observedAt);
-  // An exhausted allowance without a reset still needs a person; a rate limit passes by itself.
-  const estimated = !reported && failure.category === "rate_limit";
-  const resetAt = estimated ? new Date(observedAt.getTime() + PROVIDER_LIMIT_DEFAULT_COOLDOWN_MS) : reported;
-  if (!resetAt || resetAt.getTime() <= observedAt.getTime()) return null;
-  return { resetAt, observedAt,
-    withinAutomaticWait: resetAt.getTime() - observedAt.getTime() <= PROVIDER_LIMIT_RESUME_MAX_WAIT_MS,
-    ...(estimated ? { estimated: true as const } : {}) };
+  return { failure, observedAt };
+}
+
+/** Whether the agent's fallback model can take over this run's task right now. */
+async function agentCanFallBack(db: Pick<Db, "select">, run: typeof heartbeatRuns.$inferSelect) {
+  const [agent] = await db.select({ runtimeConfig: agents.runtimeConfig }).from(agents)
+    .where(and(eq(agents.companyId, run.companyId), eq(agents.id, run.agentId)));
+  return Boolean(agent && canContinueOnModelFallback(agent, run));
 }
 
 /** The user whose authority Retry uses: the requester, else the run's accountable user. */
@@ -131,7 +150,9 @@ async function accountableUser(db: Pick<Db, "select">, run: typeof heartbeatRuns
 
 export type ProviderLimitResumePlan =
   | { automatic: true; resetAt: Date; actorId: string; estimated?: true }
-  | { automatic: false; resetAt: Date | null; estimated?: true };
+  | { automatic: false; resetAt: Date | null; estimated?: true }
+  /** No reset was reported, and the agent's fallback model takes the task over. */
+  | { automatic: true; resetAt: null; actorId: string; onFallback: true; estimated?: undefined };
 
 /** Whether this failed run's task continues by itself once the limit resets. */
 export async function planProviderLimitResume(db: Pick<Db, "select">, runId: string,
@@ -139,7 +160,11 @@ export async function planProviderLimitResume(db: Pick<Db, "select">, runId: str
   const [run] = await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.id, runId));
   if (!run) return { automatic: false, resetAt: null };
   const reset = await readNativeUsageLimitReset(db, run, startup);
-  if (!reset) return { automatic: false, resetAt: null };
+  if (!reset) {
+    const actorId = await readProvenLimitFailure(db, run, startup) && await agentCanFallBack(db, run)
+      ? await accountableUser(db, run) : null;
+    return actorId ? { automatic: true, resetAt: null, actorId, onFallback: true } : { automatic: false, resetAt: null };
+  }
   // A reset beyond the bounded wait is still reported; only the automatic Retry is bounded.
   const actorId = reset.withinAutomaticWait ? await accountableUser(db, run) : null;
   const estimated = reset.estimated ? { estimated: true as const } : {};
@@ -153,6 +178,9 @@ export function providerLimitNextAction(plan: ProviderLimitResumePlan) {
     return plan.automatic
       ? `${unreported} Paperclip will retry this task at ${plan.resetAt.toISOString()}; Retry starts it sooner if usage capacity is already restored.`
       : `${unreported} Retry the task after ${plan.resetAt.toISOString()}, or sooner if usage capacity is restored.`;
+  }
+  if (plan.automatic && plan.resetAt === null) {
+    return "The provider did not report when its usage limit resets. Paperclip will retry this task on the agent's fallback model.";
   }
   if (plan.automatic) {
     return `The provider usage limit resets at ${plan.resetAt.toISOString()}. Paperclip will retry this task then; Retry starts it sooner if usage capacity is already restored.`;
@@ -215,8 +243,8 @@ export async function requestProviderLimitResumeRetry(db: Db, input: {
     eq(heartbeatRuns.companyId, action.companyId), sql`${heartbeatRuns.id}::text = ${runId}`)) : [];
   const done = async (reason: NotRetriedReason, extra: Record<string, unknown> = {}) => {
     // Replace a promise to retry with what the user can do now.
-    const nextAction = action.evidence?.providerLimitResetAt
-      ? `Paperclip did not retry this task after the provider usage limit reset because ${NOT_RETRIED[reason]}. Retry the task when usage capacity is available.`
+    const nextAction = action.evidence?.providerLimitResetAt || action.evidence?.providerLimitAutomatic
+      ? `Paperclip did not retry this task after the provider usage limit because ${NOT_RETRIED[reason]}. Retry the task when usage capacity is available.`
       : undefined;
     await settle(db, action.id, { state: "not_requested", reason, decidedAt: now.toISOString(), ...extra }, nextAction);
     return { requested: false as const, reason };
@@ -225,7 +253,14 @@ export async function requestProviderLimitResumeRetry(db: Db, input: {
   if (run && ["queued", "running"].includes(run.status)) return { requested: false, waitUntil: new Date(now.getTime() + 60_000) };
   if (!run || run.runtimeMode !== "native" || run.status !== "failed" || run.errorCode !== NATIVE_PROVIDER_USAGE_LIMIT)
     return done("source_run_mismatch");
-  const reset = await readNativeUsageLimitReset(db, run, holdStartupLimit(action.evidence));
+  const startup = holdStartupLimit(action.evidence);
+  const continuesOnModelFallback = await agentCanFallBack(db, run);
+  let reset = await readNativeUsageLimitReset(db, run, startup);
+  if (!reset && continuesOnModelFallback) {
+    // A fallback model needs no reset to wait for; the failure's own time bounds staleness.
+    const proven = await readProvenLimitFailure(db, run, startup);
+    if (proven) reset = { resetAt: proven.observedAt, observedAt: proven.observedAt, withinAutomaticWait: true };
+  }
   if (!reset) return done("reset_unknown");
   if (!reset.withinAutomaticWait) {
     // Too far out to wait by itself: the hold names the reset and leaves the
@@ -240,9 +275,6 @@ export async function requestProviderLimitResumeRetry(db: Db, input: {
     return { requested: false, reason: "reset_beyond_wait" };
   }
   // An agent with a fallback model continues on it now instead of waiting for this reset.
-  const [agent] = await db.select({ runtimeConfig: agents.runtimeConfig }).from(agents)
-    .where(and(eq(agents.companyId, run.companyId), eq(agents.id, run.agentId)));
-  const continuesOnModelFallback = Boolean(agent && canContinueOnModelFallback(agent, run));
   if (reset.resetAt.getTime() > now.getTime() && !continuesOnModelFallback) {
     // A hold saved by an earlier release names no reset; tell its reader when work resumes.
     if (!action.evidence?.providerLimitResetAt) {
