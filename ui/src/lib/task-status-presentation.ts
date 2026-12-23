@@ -27,6 +27,35 @@ export function taskStatusLabel(status: string): string {
   return status.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+/**
+ * Visible label for a blocked task whose blockers are all progressing. It is
+ * waiting its turn, not stuck, so it must not read "Blocked". Null otherwise.
+ */
+export function taskWaitingLabel(
+  status: string,
+  blockerAttention: IssueBlockerAttention | null | undefined,
+): string | null {
+  if (status !== "blocked" || blockerAttention?.state !== "covered") return null;
+  const identifier = blockerAttention.sampleBlockerIdentifier;
+  if (!identifier) return "Waiting";
+  const others = blockerAttention.coveredBlockerCount - 1;
+  return others > 0 ? `Waiting · ${identifier} +${others}` : `Waiting · ${identifier}`;
+}
+
+/**
+ * Column or group a task belongs to on boards and status-grouped lists. A
+ * blocked task whose blockers are progressing gets its own "waiting" lane. It is
+ * display only: the stored status stays `blocked`.
+ */
+export function taskBoardStatus<S extends string>(issue: {
+  status: S;
+  displayStatus?: S | null;
+  blockerAttention?: IssueBlockerAttention | null;
+}): S | "waiting" {
+  const status = issue.displayStatus ?? issue.status;
+  return taskWaitingLabel(status, issue.blockerAttention) ? "waiting" : status;
+}
+
 function blockedAttentionLabel(blockerAttention: IssueBlockerAttention | null | undefined) {
   if (!blockerAttention || blockerAttention.state === "none") return "Blocked";
 
@@ -73,8 +102,8 @@ function blockedAttentionLabel(blockerAttention: IssueBlockerAttention | null | 
  * The one state → glyph/label mapping:
  * - in_review whose external conversation is waiting → "Idle"
  * - in_progress presented as monitoring → "Monitoring" (clock)
- * - blocked and covered by active work → the blue "in queue" glyph, with the
- *   blocked reason on the accessible label
+ * - blocked and covered by active work → the blue "in queue" glyph and a
+ *   "Waiting · <blocker>" label, with the blocked reason on the accessible label
  */
 export function resolveTaskStatusPresentation(input: TaskStatusPresentationInput): TaskStatusPresentation {
   const { status, displayStatus, externalConversationState, blockerAttention } = input;
@@ -83,10 +112,11 @@ export function resolveTaskStatusPresentation(input: TaskStatusPresentationInput
   const visibleStatus = projectedStatus === "in_review" && externalConversationState === "waiting"
     ? "idle"
     : projectedStatus;
-  const isCoveredBlocked = projectedStatus === "blocked" && blockerAttention?.state === "covered";
+  const waitingLabel = taskWaitingLabel(projectedStatus, blockerAttention);
   return {
-    glyphStatus: isCoveredBlocked ? "in_queue" : visibleStatus,
-    label: taskStatusLabel(visibleStatus),
+    // "waiting" is the board lane itself (see taskBoardStatus), drawn like a waiting task.
+    glyphStatus: waitingLabel || visibleStatus === "waiting" ? "in_queue" : visibleStatus,
+    label: waitingLabel ?? taskStatusLabel(visibleStatus),
     ariaLabel: projectedStatus === "blocked" ? blockedAttentionLabel(blockerAttention) : taskStatusLabel(visibleStatus),
   };
 }

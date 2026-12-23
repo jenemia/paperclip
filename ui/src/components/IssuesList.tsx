@@ -77,6 +77,7 @@ import {
   issueTrailingColumns,
 } from "./IssueColumns";
 import { StatusIcon } from "./StatusIcon";
+import { taskBoardStatus } from "@/lib/task-status-presentation";
 import { EmptyState } from "./EmptyState";
 import { TaskListPagination } from "./TaskListPagination";
 import { Identity } from "./Identity";
@@ -1414,8 +1415,9 @@ function StreamlinedIssuesList({
       return [{ key: "__all", label: null as string | null, items: filtered }];
     }
     if (viewState.groupBy === "status") {
-      const groups = groupBy(filtered, (i) => i.displayStatus ?? i.status);
+      const groups = groupBy(filtered, (i): string => taskBoardStatus(i));
       return issueStatusOrder
+        .flatMap((s) => (s === "blocked" ? ["waiting", s] : [s]))
         .filter((s) => groups[s]?.length)
         .map((s) => ({ key: s, label: issueFilterLabel(s), items: groups[s]! }));
     }
@@ -1811,7 +1813,7 @@ function StreamlinedIssuesList({
     const defaults: Record<string, unknown> = { ...(baseCreateIssueDefaults ?? {}) };
     if (projectId && defaults.projectId === undefined) defaults.projectId = projectId;
     if (groupKey) {
-      if (viewState.groupBy === "status") defaults.status = groupKey === "monitoring" ? "todo" : groupKey;
+      if (viewState.groupBy === "status") defaults.status = groupKey === "monitoring" ? "todo" : groupKey === "waiting" ? "blocked" : groupKey;
       else if (viewState.groupBy === "priority") defaults.priority = groupKey;
       else if (viewState.groupBy === "assignee" && groupKey !== "__unassigned") {
         if (groupKey.startsWith("__user:")) defaults.assigneeUserId = groupKey.slice("__user:".length);
@@ -2248,7 +2250,7 @@ function StreamlinedIssuesList({
                       : [...viewState.collapsedGroups, group.key],
                   });
                 }}
-                trailing={group.key === "monitoring" ? undefined : (
+                trailing={group.key === "monitoring" || group.key === "waiting" ? undefined : (
                   <Button
                     variant="ghost"
                     size="icon-xs"
