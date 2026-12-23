@@ -3681,7 +3681,27 @@ describe("agent issue mutation checkout ownership", () => {
         expect(mockIssueService.update).not.toHaveBeenCalled();
       });
 
-      it("keeps refusing an intermediate approval that would hand the task to the next participant", async () => {
+      it("hands the task to the next participant on an intermediate approval", async () => {
+        const base = reviewIssue([finalStage, laterStage]);
+        const policy = base.executionPolicy as unknown as { stages: Array<{ participants: Array<{ agentId: string }> }> };
+        const nextReviewerAgentId = "77777777-7777-4777-8777-777777777777";
+        policy.stages[1]!.participants[0]!.agentId = nextReviewerAgentId;
+        mockIssueService.getById.mockResolvedValue(base);
+        mockIssueService.update.mockImplementation(async (_id: string, patch: Record<string, unknown>) => ({ ...base, ...patch }));
+        mockHeartbeatService.cancelRun.mockResolvedValue({ ...nativeRun, status: "cancelled" });
+        const db = createRunContextDb({}, ownerAgentId, ownerRunId, [], true);
+        db.insert = vi.fn(() => ({ values: vi.fn(async () => {}) })) as unknown as typeof db.insert;
+
+        const res = await request(createApp(runActor(), db)).patch(`/api/issues/${issueId}`)
+          .send({ status: "done", comment: "Approved." });
+
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(mockIssueService.update.mock.calls[0]?.[1]).toMatchObject({ status: "in_review", assigneeAgentId: nextReviewerAgentId });
+        expect(mockHeartbeatService.cancelRun).toHaveBeenCalledWith(ownerRunId, "Cancelled before issue reassignment",
+          expect.objectContaining({ errorCode: "issue_reassigned" }));
+      });
+
+      it("keeps refusing an intermediate approval that would leave the task with this agent", async () => {
         mockIssueService.getById.mockResolvedValue(reviewIssue([finalStage, laterStage]));
 
         const res = await request(createApp(runActor())).patch(`/api/issues/${issueId}`)

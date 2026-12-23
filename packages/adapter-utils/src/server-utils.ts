@@ -3143,7 +3143,7 @@ function renderPaperclipWakePromptBody(
         "Do not execute the task itself or continue executor work.",
         "Review the issue and choose one of the allowed actions above.",
         "Record your decision on this issue with PATCH /api/issues/{issueId} and a required decision comment: approve with {\"status\":\"done\",\"comment\":\"...\"}, or request changes with {\"status\":\"in_progress\",\"comment\":\"...\"}.",
-        "In a Paperclip Runner run, requesting changes returns the task and ends your run, so make it your last action.",
+        "In a Paperclip Runner run, requesting changes, or approving a stage that another participant follows, hands the task on and can end your run, so make it your last action.",
         "A run completion report does not record the decision; record it before you report.",
         "If you request changes, the workflow routes back to the stored return assignee.",
         "",

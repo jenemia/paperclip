@@ -15985,6 +15985,9 @@ export function issueRoutes(
    * the ownership change stops it. The guard returns
    * "require_changes_handoff" and the caller refuses anything that would not
    * actually record the decision and move the task off this agent.
+   *
+   * An approval of a stage that another participant follows is the same kind of
+   * hand-off: the decision moves the task to that participant.
    */
   async function assertNativeRunKeepsOwnExecutionLock(
     req: Request,
@@ -16842,16 +16845,18 @@ export function issueRoutes(
       }
       Object.assign(updateFields, transition.patch);
       let deferredNativeStageApproval = false;
+      // A decision that moves the task off this agent needs no lock afterwards.
+      const nextStageAgentId = transition.patch.assigneeAgentId;
+      const decisionHandsOff = nextStageAgentId !== undefined && nextStageAgentId !== existing.assigneeAgentId;
       if (nativeStageDecision === "require_changes_handoff") {
-        const nextAgentId = transition.patch.assigneeAgentId;
-        const handsOff = transition.decision?.outcome === "changes_requested" &&
-          nextAgentId !== undefined && nextAgentId !== existing.assigneeAgentId;
+        const handsOff = transition.decision?.outcome === "changes_requested" && decisionHandsOff;
         if (!handsOff) throw nativeRunStatusReportedByFinish(req.body.status);
       }
-      if (nativeStageDecision === "defer_final_status") {
+      if (nativeStageDecision === "defer_final_status" &&
+          !(transition.decision?.outcome === "approved" && decisionHandsOff)) {
         // Only the final stage's approval is deferred. Anything else this
-        // request would do (an intermediate approval that hands the task to the
-        // next participant, or no decision at all) keeps the ordinary refusal.
+        // request would do without handing the task on (no decision at all)
+        // keeps the ordinary refusal.
         const finalApproval = transition.decision?.outcome === "approved" && updateFields.status === "done" &&
           (transition.patch.assigneeAgentId === undefined || transition.patch.assigneeAgentId === existing.assigneeAgentId) &&
           transition.patch.assigneeUserId === undefined;
