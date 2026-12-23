@@ -3,7 +3,7 @@ import { companyProjectsQuery } from "@/lib/company-projects-query";
 import { describeError } from "../api/errors";
 import { useSelectedHeartbeatRun } from "../hooks/useSelectedHeartbeatRun";
 import { AgentCharacter } from "../components/AgentCharacter";
-import { characterStateForAgent } from "@paperclipai/shared";
+import { characterStateForAgent, type IssueBlockerAttention } from "@paperclipai/shared";
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import { useParams, useNavigate, useLocation, Link, Navigate, useBeforeUnload, type NavigateFunction } from "@/lib/router";
 import { useQuery, useMutation, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -43,6 +43,7 @@ import { useAdapterCapabilities } from "@/adapters/use-adapter-capabilities";
 import { LazyMarkdownEditor as MarkdownEditor } from "../components/LazyMarkdownEditor";
 import { assetsApi } from "../api/assets";
 import { StatusBadge } from "../components/StatusBadge";
+import { taskWaitingLabel } from "@/lib/task-status-presentation";
 import { MarkdownBody } from "../components/MarkdownBody";
 import { CopyText } from "../components/CopyText";
 import { EntityRow } from "../components/EntityRow";
@@ -1291,7 +1292,7 @@ function AgentOverview({
 }: {
   agent: AgentDetailRecord;
   runs: HeartbeatRun[];
-  assignedIssues: { id: string; title: string; status: string; priority: string; identifier?: string | null; createdAt: Date }[];
+  assignedIssues: { id: string; title: string; status: string; priority: string; identifier?: string | null; createdAt: Date; blockerAttention?: IssueBlockerAttention | null }[];
   runtimeState?: AgentRuntimeState;
   agentId: string;
   agentRouteId: string;
@@ -1347,7 +1348,7 @@ function AgentOverview({
                 identifier={issue.identifier ?? issue.id.slice(0, 8)}
                 title={issue.title}
                 to={`/issues/${issue.identifier ?? issue.id}`}
-                trailing={<StatusBadge status={issue.status} />}
+                trailing={<StatusBadge status={issue.status} label={taskWaitingLabel(issue.status, issue.blockerAttention) ?? undefined} />}
               />
             ))}
             {assignedIssues.length > 10 && (

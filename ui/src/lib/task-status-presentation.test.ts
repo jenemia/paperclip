@@ -1,3 +1,4 @@
+import type { IssueBlockerAttention } from "@paperclipai/shared";
 import { describe, expect, it } from "vitest";
 import { resolveTaskStatusPresentation } from "./task-status-presentation";
 
@@ -26,5 +27,32 @@ describe("execution-backed task status", () => {
   it("preserves status when the server did not send a projection", () => {
     expect(resolveTaskStatusPresentation({ status: "in_progress" }).label).toBe("In Progress");
     expect(resolveTaskStatusPresentation({ status: "done" }).label).toBe("Done");
+  });
+});
+
+describe("blocked task label", () => {
+  const attention = (overrides: Partial<IssueBlockerAttention>): IssueBlockerAttention => ({
+    state: "covered", reason: "active_dependency", unresolvedBlockerCount: 1, coveredBlockerCount: 1,
+    stalledBlockerCount: 0, attentionBlockerCount: 0, sampleBlockerIdentifier: "LYI-55",
+    sampleStalledBlockerIdentifier: null, ...overrides,
+  });
+
+  it.each([
+    [{}, "Waiting · LYI-55"],
+    [{ reason: "active_child" }, "Waiting · LYI-55"],
+    [{ coveredBlockerCount: 3 }, "Waiting · LYI-55 +2"],
+    [{ sampleBlockerIdentifier: null }, "Waiting"],
+  ] as Array<[Partial<IssueBlockerAttention>, string]>)("reads as waiting while active work covers it: %o", (overrides, label) => {
+    expect(resolveTaskStatusPresentation({ status: "blocked", blockerAttention: attention(overrides) }))
+      .toMatchObject({ glyphStatus: "in_queue", label });
+  });
+
+  it.each([
+    { state: "needs_attention", reason: "attention_required" },
+    { state: "stalled", reason: "stalled_review" },
+    { state: "none", reason: null },
+  ] as Array<Partial<IssueBlockerAttention>>)("stays Blocked when nothing is moving it: %o", (overrides) => {
+    expect(resolveTaskStatusPresentation({ status: "blocked", blockerAttention: attention(overrides) }))
+      .toMatchObject({ glyphStatus: "blocked", label: "Blocked" });
   });
 });
