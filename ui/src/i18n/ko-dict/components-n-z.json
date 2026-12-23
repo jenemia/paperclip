@@ -3356,5 +3356,6 @@
   "· Updated": "· 업데이트됨",
   "— it arrived paused from an organization import": "— 조직 가져오기에서 일시정지된 상태로 도착했습니다",
   "Remove the selected repositories to use a local folder instead.": "로컬 폴더를 쓰려면 선택한 저장소를 빼 주세요.",
-  "Use an existing folder on this machine instead of a repository. Agents work in this folder by default.": "저장소 대신 이 컴퓨터에 있는 폴더를 씁니다. 에이전트는 기본적으로 이 폴더에서 작업합니다."
+  "Use an existing folder on this machine instead of a repository. Agents work in this folder by default.": "저장소 대신 이 컴퓨터에 있는 폴더를 씁니다. 에이전트는 기본적으로 이 폴더에서 작업합니다.",
+  "Unable to load tasks waiting to resume.": "재개 대기 작업을 불러오지 못했습니다."
 }
