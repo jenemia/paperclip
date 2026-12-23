@@ -35,6 +35,7 @@ import {
   type BlockedInboxGroupBy,
   type BlockedInboxSort,
 } from "../lib/blockedInbox";
+import { InboxResumeWaiting } from "../components/InboxResumeWaiting";
 import { useCompany } from "../context/CompanyContext";
 import { useToastActions } from "../context/ToastContext";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
@@ -3089,6 +3090,10 @@ function StreamlinedInbox({
         </div>
       )}
       {actionError && <p className="text-sm text-destructive">{actionError}</p>}
+
+      {tab === "mine" && !searchQuery.trim() ? (
+        <InboxResumeWaiting companyId={selectedCompanyId!} userId={currentUserId} issueLinkState={issueLinkState} />
+      ) : null}
 
       {tab === "blocked" ? (
         <div className="-mx-2 sm:mx-0">
