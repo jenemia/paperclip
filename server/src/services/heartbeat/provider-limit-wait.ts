@@ -17,6 +17,7 @@ import { aiConnectionService } from "../ai-connections.js";
 import { ANTIGRAVITY_CLI_QUOTA_SCOPE } from "../antigravity-swarm-refusal.js";
 import { parseObject } from "../../adapters/utils.js";
 import { logActivity, publishActivity } from "../activity-log.js";
+import { modelFallbackQuotaScope, readRunModelFallback } from "./model-fallback.js";
 import { notifyScheduledRetryDispatch } from "../run-dispatch-notifications.js";
 import type { ActivityPublication } from "../../types/activity-publication.js";
 
@@ -60,6 +61,38 @@ export function createProviderLimitWait(db: Db, deps: ProviderLimitWaitDependenc
   } = deps;
 
   /**
+   * The live limit on the account and quota this run would use. The limit
+   * belongs to the credential it was reported on, so a run that would use
+   * another account, or whose limited account was revoked, has none.
+   */
+  async function readProviderLimitCooldown(run: HeartbeatRun, agent: Agent, options: {
+    sshAuthentication?: SshAuthentication; quotaScope?: string;
+  } = {}) {
+    const now = new Date();
+    try {
+      // Most agents have no live limit, so resolving the account waits for one.
+      if (!await agentHasProviderLimitEvidence(db, { companyId: run.companyId, agentId: run.agentId, runId: run.id, now })) return null;
+      const fallback = readRunModelFallback(run);
+      const quotaScope = options.quotaScope ?? (fallback ? modelFallbackQuotaScope(agent, fallback)
+        : deps.providerQuotaScope ? await deps.providerQuotaScope(agent, run) : runProviderQuotaScope(run.contextSnapshot, run.runnerProfileJson));
+      const ssh = options.sshAuthentication !== undefined ? options.sshAuthentication
+        : deps.sshAuthentication ? await deps.sshAuthentication(agent, run) : null;
+      // Dispatch checks again once the environment, and so the account, is known.
+      if (ssh === "undecided") return null;
+      const cooldown = await agentProviderLimitCooldown(db, {
+        companyId: run.companyId, agentId: run.agentId, runId: run.id, now,
+        credential: await agentProviderLimitCredential(db, agent, run.responsibleUserId, ssh),
+        quotaScope,
+      });
+      return cooldown && { cooldown, quotaScope };
+    } catch (err) {
+      // Missing evidence must not stop work; the provider still reports its own limit.
+      logger.warn({ err, runId: run.id }, "provider limit evidence unavailable before dispatch");
+      return null;
+    }
+  }
+
+  /**
    * An agent whose provider account recently reported an exhausted allowance
    * would fail new work the same way. Before any workspace or provider work,
    * hold the wake until the reported reset and retry it then. A manual run, a
@@ -79,30 +112,11 @@ export function createProviderLimitWait(db: Db, deps: ProviderLimitWaitDependenc
     if (run.invocationSource === "on_demand" && run.triggerDetail === "manual") return false;
     if (parseObject(parseObject(agent.runtimeConfig).aiConnection).mode === "router") return false;
     const now = new Date();
-    // The limit belongs to the credential it was reported on. A run that would
-    // use another account, or whose limited account was revoked, is not held.
-    // Most agents have no live limit, so resolving the account waits for one.
-    let quotaScope: string | null = null;
-    const cooldown = await agentHasProviderLimitEvidence(db, {
-      companyId: run.companyId, agentId: run.agentId, runId: run.id, now,
-    }).then(async limited => {
-      if (!limited) return null;
-      quotaScope = deps.providerQuotaScope ? await deps.providerQuotaScope(agent, run) : runProviderQuotaScope(run.contextSnapshot, run.runnerProfileJson);
-      const ssh = options.sshAuthentication !== undefined ? options.sshAuthentication
-        : deps.sshAuthentication ? await deps.sshAuthentication(agent, run) : null;
-      // Dispatch checks again once the environment, and so the account, is known.
-      if (ssh === "undecided") return null;
-      return agentProviderLimitCooldown(db, {
-        companyId: run.companyId, agentId: run.agentId, runId: run.id, now,
-        credential: await agentProviderLimitCredential(db, agent, run.responsibleUserId, ssh),
-        quotaScope,
-      });
-    }).catch((err: unknown) => {
-      // Missing evidence must not stop work; the provider still reports its own limit.
-      logger.warn({ err, runId: run.id }, "provider limit evidence unavailable before dispatch");
-      return null;
-    });
-    if (!cooldown) return false;
+    const limit = await readProviderLimitCooldown(run, agent, { sshAuthentication: options.sshAuthentication });
+    if (!limit) return false;
+    const { cooldown } = limit;
+    // A fallback model's own quota is still a limit on all of the agent's work.
+    const quotaScope = readRunModelFallback(run) ? null : limit.quotaScope;
     const resetAt = cooldown.resetAt.toISOString();
     const message = quotaScope !== null
       // A limit on a separate quota (such as Google's Antigravity CLI for swarms) holds only that kind of work.
@@ -166,7 +180,7 @@ export function createProviderLimitWait(db: Db, deps: ProviderLimitWaitDependenc
     return true;
   }
 
-  return { deferRunForProviderLimit };
+  return { deferRunForProviderLimit, readProviderLimitCooldown };
 }
 
 /**

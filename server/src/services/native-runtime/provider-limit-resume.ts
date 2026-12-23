@@ -1,5 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, isNull, like, sql } from "drizzle-orm";
 import {
+  agents,
   agentWakeupRequests,
   heartbeatRunEvents,
   heartbeatRuns,
@@ -13,6 +14,7 @@ import { persistActivity, publishActivity } from "../activity-log.js";
 import { logger } from "../../middleware/logger.js";
 import type { createDeliveryWorkCoordinator } from "../delivery-work-coordinator.js";
 import { DELIVERY_QUEUES } from "../delivery-work-notifications.js";
+import { canContinueOnModelFallback } from "../heartbeat/model-fallback.js";
 import { isProvenTurnSettlement, TURN_SETTLED_EVENTS, TURN_STARTED_EVENTS } from "../heartbeat/restart-interrupted-turn.js";
 import { parseProviderQuotaClockReset } from "../provider-quota-reset.js";
 import { registerScopedDeadlineWork } from "../scoped-deadline-work.js";
@@ -237,7 +239,11 @@ export async function requestProviderLimitResumeRetry(db: Db, input: {
       decidedAt: now.toISOString() });
     return { requested: false, reason: "reset_beyond_wait" };
   }
-  if (reset.resetAt.getTime() > now.getTime()) {
+  // An agent with a fallback model continues on it now instead of waiting for this reset.
+  const [agent] = await db.select({ runtimeConfig: agents.runtimeConfig }).from(agents)
+    .where(and(eq(agents.companyId, run.companyId), eq(agents.id, run.agentId)));
+  const continuesOnModelFallback = Boolean(agent && canContinueOnModelFallback(agent, run));
+  if (reset.resetAt.getTime() > now.getTime() && !continuesOnModelFallback) {
     // A hold saved by an earlier release names no reset; tell its reader when work resumes.
     if (!action.evidence?.providerLimitResetAt) {
       const actorId = await accountableUser(db, run);

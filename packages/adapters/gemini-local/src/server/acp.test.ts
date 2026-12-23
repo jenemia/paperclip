@@ -24,6 +24,7 @@ vi.mock("@paperclipai/adapter-utils/workspace-restore-teardown", async (importOr
 import {
   buildGeminiAcpConfig,
   createGeminiAcpExecutor,
+  withAntigravityQuotaFailure,
   nodeVersionMeetsGeminiAcpMinimum,
   resolveGeminiExecutionEngine,
   resolveGeminiExecutionEngineForRun,
@@ -838,5 +839,30 @@ describe("hostAntigravityCliLoginPath (fork)", () => {
     } finally {
       nodeFs.rmSync(home, { recursive: true, force: true });
     }
+  });
+});
+
+describe("withAntigravityQuotaFailure", () => {
+  const now = new Date("2026-12-22T16:00:00.000Z");
+  const notice = "⚠ Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 1h38m26s.";
+  const succeeded = (summary: string) => ({ exitCode: 0, signal: null, timedOut: false, summary, resultJson: { status: "completed" } });
+
+  it("records a turn that ended on the quota notice as a provider quota failure", () => {
+    const retryNotBefore = "2026-12-22T17:38:26.000Z";
+    expect(withAntigravityQuotaFailure(succeeded(`Working on it.\n${notice}`), now)).toMatchObject({
+      exitCode: 1, errorCode: "provider_quota", errorFamily: "provider_quota", errorMessage: notice, retryNotBefore,
+      resultJson: { status: "failed", errorFamily: "provider_quota", providerQuotaRetryNotBefore: retryNotBefore },
+    });
+  });
+
+  it("does not invent a reset time the notice does not give", () => {
+    const result = withAntigravityQuotaFailure(succeeded("⚠ Individual quota reached."), now);
+    expect(result.errorCode).toBe("provider_quota");
+    expect(result).not.toHaveProperty("retryNotBefore");
+  });
+
+  it.each([`${notice}\nThat is the message users see.`, "The quota reached its limit.", "Done."])("keeps an ordinary answer: %s", (summary) => {
+    const result = succeeded(summary);
+    expect(withAntigravityQuotaFailure(result, now)).toBe(result);
   });
 });

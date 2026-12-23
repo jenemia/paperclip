@@ -270,6 +270,21 @@ describeEmbeddedPostgres("heartbeat bounded retry scheduling", () => {
     expect(await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.retryOfRunId, runId))).toHaveLength(0);
   });
 
+  it.each([
+    ["at once when the reset is known", "2026-04-20T15:00:00.000Z", 0],
+    ["after the usual delay when it is not", null, 1_000],
+  ])("moves a quota failure to the fallback model %s", async (_label, retryNotBefore, minimumDelayMs) => {
+    const runId = randomUUID(), companyId = randomUUID(), agentId = randomUUID();
+    const now = new Date("2026-04-20T12:00:00.000Z");
+    await seedRetryFixture({ runId, companyId, agentId, now, errorCode: "provider_quota", errorFamily: "provider_quota", retryNotBefore });
+    await db.update(agents).set({ runtimeConfig: { modelFallback: { adapterType: "claude_local", model: "second" } } }).where(eq(agents.id, agentId));
+    const scheduled = await heartbeat.scheduleBoundedRetry(runId, { now, random: () => 0 });
+    if (scheduled.outcome !== "scheduled") throw new Error("Expected a retry");
+    const delayMs = scheduled.dueAt.getTime() - now.getTime();
+    if (minimumDelayMs === 0) expect(delayMs).toBe(0);
+    else expect(delayMs).toBeGreaterThanOrEqual(minimumDelayMs);
+  });
+
   it("does not repeat a run that filled its sandbox disk on a fresh sandbox of the same size", async () => {
     const runId = randomUUID(), companyId = randomUUID(), agentId = randomUUID();
     const now = new Date("2026-04-20T12:00:00.000Z");
@@ -431,6 +446,58 @@ describeEmbeddedPostgres("heartbeat bounded retry scheduling", () => {
       )
       .toEqual({ status: "idle", errorReason: null });
   });
+
+  it("continues on the agent's fallback model while its own model is out of quota", async () => {
+    const companyId = randomUUID();
+    const agentId = randomUUID();
+    const fallbackCalls: Array<Record<string, unknown>> = [];
+    registerServerAdapter({
+      type: "claude_local",
+      execute: async (ctx) => {
+        fallbackCalls.push({ adapterType: ctx.agent.adapterType, config: ctx.config });
+        return { exitCode: 0, signal: null, timedOut: false, summary: "done on the fallback" };
+      },
+      testEnvironment: async () => ({ adapterType: "claude_local", status: "pass", checks: [], testedAt: new Date().toISOString() }),
+    });
+    try {
+      await db.insert(companies).values({ id: companyId, name: "Paperclip",
+        issuePrefix: `T${companyId.replace(/-/g, "").slice(0, 6).toUpperCase()}`,
+        requireBoardApprovalForNewAgents: false, defaultResponsibleUserId: "responsible-user" });
+      await db.insert(agents).values({ id: agentId, companyId, name: "Fallback Test", role: "engineer", status: "idle",
+        adapterType: PROVIDER_QUOTA_TEST_ADAPTER, adapterConfig: { model: "first-model", agentCommand: "first-cli" },
+        runtimeConfig: { heartbeat: { wakeOnDemand: true, maxConcurrentRuns: 1 },
+          modelFallback: { adapterType: "claude_local", model: "second-model" } }, permissions: {} });
+
+      const first = await heartbeat.invoke(agentId, "on_demand", {}, "manual");
+      expect((await waitForRunToFinish(heartbeat, first!.id))?.errorCode).toBe("provider_quota");
+      const readRetry = () => db.select().from(heartbeatRuns).where(eq(heartbeatRuns.retryOfRunId, first!.id)).then(rows => rows[0]);
+      await expect.poll(async () => Boolean(await readRetry()), { timeout: 5_000, interval: 50 }).toBe(true);
+      const scheduled = await readRetry();
+      // The task does not wait for the first model's reset in 2030.
+      expect(scheduled!.scheduledRetryAt!.getTime()).toBeLessThan(Date.now() + 60_000);
+
+      await heartbeat.promoteDueScheduledRetries(new Date(Date.now() + 60_000));
+      await heartbeat.resumeQueuedRuns();
+      const fallbackRun = await waitForRunToFinish(heartbeat, scheduled!.id, 10_000);
+      expect(fallbackRun).toMatchObject({ status: "succeeded",
+        contextSnapshot: { providerQuotaScope: "model_fallback_claude_local",
+          modelFallback: { runId: scheduled!.id, adapterType: "claude_local", model: "second-model", primaryResetAt: expect.any(String) } },
+        runnerProfileJson: { adapterDispatch: { adapterType: "claude_local" } } });
+      expect(fallbackCalls).toHaveLength(1);
+      expect(fallbackCalls[0]).toMatchObject({ adapterType: "claude_local", config: { model: "second-model" } });
+      expect(fallbackCalls[0]!.config).not.toHaveProperty("agentCommand");
+
+      // A success on the fallback does not make the first model look available again.
+      const next = await heartbeat.invoke(agentId, "on_demand", {}, "manual");
+      expect((await waitForRunToFinish(heartbeat, next!.id, 10_000))?.status).toBe("succeeded");
+      expect(fallbackCalls).toHaveLength(2);
+      expect(await db.select().from(agents).where(eq(agents.id, agentId)).then(rows => rows[0]))
+        .toMatchObject({ adapterType: PROVIDER_QUOTA_TEST_ADAPTER, adapterConfig: { model: "first-model" } });
+    } finally {
+      await drainHeartbeatRunsToQuiescence(db, heartbeat);
+      unregisterServerAdapter("claude_local");
+    }
+  }, 40_000);
 
   async function seedMaxTurnFixture(input?: {
     companyId?: string;

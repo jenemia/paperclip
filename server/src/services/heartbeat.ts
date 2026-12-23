@@ -22,6 +22,7 @@ import { listUndispatchedQueuedRuns } from "./queued-run-dispatch-liveness.js";
 import { NATIVE_RETAINED_OWNER_WAIT } from "./native-runtime/native-controller-recovery.js";
 import { describeFailedAttachment } from "./native-runtime/remote-warm-session-recovery.js";
 import { createProviderLimitWait } from "./heartbeat/provider-limit-wait.js";
+import { createModelFallbackSelection, readRunModelFallback } from "./heartbeat/model-fallback.js";
 import { externalConversationSettlementWork } from "./external-conversation-settlement-work.js";
 import { nativeRecoveryNoticeWork } from "./native-runtime/native-recovery-notice-work.js";
 import { nativeRunProjectionWork } from "./native-runtime/native-run-projection-work.js";
@@ -2026,7 +2027,7 @@ export function heartbeatService(
     return withRunExecutionTiming(runId, () => runInOwnStorageScope(() => executeRunAttempt(runId, runOptions)));
   }
 
-  const { deferRunForProviderLimit } = createProviderLimitWait(db, {
+  const { deferRunForProviderLimit, readProviderLimitCooldown } = createProviderLimitWait(db, {
     setRunStatusIfRunning,
     setWakeupStatus,
     appendRunEvent,
@@ -2050,6 +2051,10 @@ export function heartbeatService(
       const issueId = readNonEmptyString(parseObject(run.contextSnapshot).issueId);
       return issueId ? antigravitySwarmQuotaScope(db, { companyId: run.companyId, issueId, runId: run.id, agent, context: run.contextSnapshot }) : null;
     },
+  });
+  const { selectRunModel } = createModelFallbackSelection(db, {
+    readCooldown: (run, agent, quotaScope) => readProviderLimitCooldown(run, agent, { quotaScope }),
+    appendRunEvent,
   });
 
   async function executeRunAttempt(
@@ -2332,7 +2337,12 @@ export function heartbeatService(
         if (failedRun) await releaseIssueExecutionAndPromote(failedRun);
         return;
       }
-      let agent = loadedAgent;
+      // An agent whose model is out of quota may run on its fallback model.
+      const selectedModel = await selectRunModel(run, loadedAgent, {
+        resumingAdmittedRun: !!runOptions.nativeLeaseOwner || !!runOptions.nativeRestartRecovery,
+      });
+      run = selectedModel.run;
+      let agent = selectedModel.agent;
 
       // The claimed adapter identity is immutable recovery evidence. Do not
       // execute a newly selected adapter under a previous adapter's claim.
@@ -2792,6 +2802,10 @@ export function heartbeatService(
               issueContext.assigneeAdapterOverrides,
             )
           : null;
+      // A task's own model choice is for the agent's first model, not its fallback.
+      if (issueAssigneeOverrides && readRunModelFallback(run)) {
+        issueAssigneeOverrides = { ...issueAssigneeOverrides, adapterConfig: null };
+      }
       const isolatedWorkspacesEnabled =
         experimentalInstanceSettings.enableIsolatedWorkspaces;
       // Inert on its own: the operator default only reaches the resolver when

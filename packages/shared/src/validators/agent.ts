@@ -1,4 +1,5 @@
 import { agentAppearanceSchema } from "../agent-appearance.js";
+import { agentModelFallbackSchema } from "../agent-model-fallback.js";
 import { aiRuntimeConnectionBindingSchema as aiConnectionBindingSchema } from "../ai-connection-router.js";
 import { z } from "zod";
 import {
@@ -75,6 +76,7 @@ export const createAgentInstructionsBundleSchema = z.object({
 export const agentRuntimeConfigSchema = z.object({
   aiConnection: aiConnectionBindingSchema.optional(),
   cloudTrialInference: z.boolean().optional(),
+  modelFallback: agentModelFallbackSchema.optional(),
   debug: z.object({
     providerTrace: z.literal("raw").optional(),
   }).strict().optional(),

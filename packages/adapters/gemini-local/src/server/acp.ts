@@ -235,6 +235,40 @@ function withGeminiAcpDefaults(options: GeminiAcpExecutorOptions): AcpxEngineExe
   };
 }
 
+const ANTIGRAVITY_QUOTA_NOTICE_RE = /^⚠\uFE0F?\s*(?:individual\s+)?quota\s+(?:reached|exceeded|exhausted)\b/i;
+const ANTIGRAVITY_RESET_RE = /\bresets\s+in\s+(?=\d)(?:(\d+)d)?\s*(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:(\d+)s)?/i;
+
+/**
+ * Fork: the Antigravity CLI (`agy acp`) reports an exhausted quota as its last
+ * assistant line ("⚠ Individual quota reached. … Resets in 1h38m26s.") and then
+ * ends the turn normally. Record that turn as the quota failure it is, so the
+ * task waits or falls back instead of counting as finished work. Only a warning
+ * on the final line counts; an answer that quotes one goes on after it.
+ */
+export function withAntigravityQuotaFailure(result: AdapterExecutionResult, now: Date): AdapterExecutionResult {
+  if (result.exitCode !== 0 || result.errorMessage) return result;
+  const notice = (result.summary ?? "").trimEnd().split("\n").at(-1)?.trim() ?? "";
+  if (notice.length > 400 || !ANTIGRAVITY_QUOTA_NOTICE_RE.test(notice)) return result;
+  const [, days, hours, minutes, seconds] = ANTIGRAVITY_RESET_RE.exec(notice) ?? [];
+  const resetSeconds = Number(days ?? 0) * 86_400 + Number(hours ?? 0) * 3_600 + Number(minutes ?? 0) * 60 + Number(seconds ?? 0);
+  const retryNotBefore = resetSeconds > 0 ? new Date(now.getTime() + resetSeconds * 1_000).toISOString() : null;
+  return {
+    ...result,
+    exitCode: 1,
+    errorMessage: notice,
+    errorCode: "provider_quota",
+    errorFamily: "provider_quota",
+    ...(retryNotBefore ? { retryNotBefore } : {}),
+    resultJson: {
+      ...result.resultJson,
+      status: "failed",
+      stopReason: notice,
+      errorFamily: "provider_quota",
+      ...(retryNotBefore ? { retryNotBefore, providerQuotaRetryNotBefore: retryNotBefore } : {}),
+    },
+  };
+}
+
 export function createGeminiAcpExecutor(options: GeminiAcpExecutorOptions = {}): GeminiAcpExecutor {
   let executor: GeminiAcpExecutor | null = null;
   return async (ctx) => {
@@ -244,10 +278,10 @@ export function createGeminiAcpExecutor(options: GeminiAcpExecutorOptions = {}):
       currentExecutor = createAcpxEngineExecutor(withGeminiAcpDefaults(options));
       executor = currentExecutor;
     }
-    return currentExecutor({
+    return withAntigravityQuotaFailure(await currentExecutor({
       ...ctx,
       config: buildGeminiAcpConfig(ctx.config),
-    });
+    }), new Date());
   };
 }
 

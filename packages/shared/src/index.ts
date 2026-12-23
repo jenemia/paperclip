@@ -12,6 +12,7 @@ export {
   type CreateComputerFileUploadSessionInput,
 } from "./validators/computer-file-upload.js";
 export type { InboxMineSnapshot, InboxSourceError } from "./types/inbox-mine.js";
+export * from "./agent-model-fallback.js";
 export * from "./slack-app-manifest.js";
 export * from "./analytics-consent.js";
 export * from "./routine-suggestions.js";

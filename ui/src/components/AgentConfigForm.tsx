@@ -46,7 +46,7 @@ import type {
   Environment,
   SecretVersionSelector,
 } from "@paperclipai/shared";
-import { AGENT_DEFAULT_MAX_CONCURRENT_RUNS, supportedEnvironmentDriversForAdapter, isValidBrowserCode, ADAPTER_AUTH_MISSING_CHECK_CODE } from "@paperclipai/shared";
+import { AGENT_DEFAULT_MAX_CONCURRENT_RUNS, readAgentModelFallback, supportedEnvironmentDriversForAdapter, isValidBrowserCode, ADAPTER_AUTH_MISSING_CHECK_CODE } from "@paperclipai/shared";
 import { PAPERCLIP_RUNNER_ACPX_PROFILES } from "@paperclipai/adapter-utils";
 import type { AdapterModel } from "../api/agents";
 import { agentsApi } from "../api/agents";
@@ -71,6 +71,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect, SelectPopover } from "@/components/ui/select";
 import { AdapterMark } from "./AdapterMark";
+import { AgentModelFallbackField } from "./AgentModelFallbackField";
 import { FolderOpen, Heart, X, Copy, Check, ExternalLink, Loader2, TriangleAlert, Bug } from "lucide-react";
 import { asBoolean, asFiniteNumber, asObject, cn } from "../lib/utils";
 import { copyTextToClipboard } from "../lib/clipboard";
@@ -2583,6 +2584,18 @@ export function AgentConfigForm(props: AgentConfigFormProps) {
                     )}
                 </>
               )}
+              {!isCreate && selectedCompanyId && !isExternalRunner && (
+                <AgentModelFallbackField
+                  companyId={selectedCompanyId}
+                  adapterType={adapterType}
+                  primaryModels={models}
+                  value={readAgentModelFallback(runtimeOverlay ?? runtimeConfig)}
+                  onChange={modelFallback => {
+                    const { modelFallback: _previous, ...rest } = runtimeOverlay ?? runtimeConfig;
+                    mark("runtime", "runtimeConfig", modelFallback ? { ...rest, modelFallback } : rest);
+                  }}
+                />
+              )}
           </>)}
         </div>
 
@@ -4793,6 +4806,7 @@ function ExperimentalBadge() {
 export type ModelGroupEntry = { group: string; label: string; note?: string };
 
 export function ModelDropdown({
+  label = "Model",
   models,
   value,
   onChange,
@@ -4815,6 +4829,8 @@ export function ModelDropdown({
   presentation = "searchable",
   groupModel,
 }: {
+  /** Names the field when a form shows more than one model. */
+  label?: string;
   models: AdapterModel[];
   value: string;
   onChange: (id: string) => void;
@@ -4924,9 +4940,9 @@ export function ModelDropdown({
     const customOption = "__paperclip_custom_model__";
     const extraModels = [...new Set([value, ...promotedModelIds])].filter(id => id && (!models.some(model => model.id === id) || promotedModelIds.has(id)));
     return (
-      <Field label="Model" hint={help.model}>
+      <Field label={label} hint={label === "Model" ? help.model : undefined}>
         <NativeSelect
-          aria-label="Model"
+          aria-label={label}
           aria-busy={loadingModels || refreshingModels}
           value={enteringCustomModel ? customOption : value}
           required={required && !enteringCustomModel}
@@ -4962,8 +4978,8 @@ export function ModelDropdown({
   }
 
   return (
-    <Field label="Model" hint={help.model}>
-      <SelectPopover aria-label="Model" value={value}
+    <Field label={label} hint={label === "Model" ? help.model : undefined}>
+      <SelectPopover aria-label={label} value={value}
         displayValue={<span className={cn("truncate", !value && "text-muted-foreground")}>
           {selected?.label ?? (value || (allowDefault ? (defaultLabel ?? "Default") : required ? "Select model (required)" : "Select model"))}
         </span>}
@@ -4973,7 +4989,7 @@ export function ModelDropdown({
           if (!nextOpen) setModelSearch("");
         }}
       >
-        <div role="listbox" aria-label="Model">
+        <div role="listbox" aria-label={label}>
           <div className="relative mb-1">
             <input
               className="w-full px-2 py-1.5 pr-6 text-xs bg-transparent outline-none border-b border-border placeholder:text-muted-foreground/50"

@@ -1,3 +1,4 @@
+import { canContinueOnModelFallback, readRunModelFallback } from "./model-fallback.js";
 import { isCanonicalUuid, textAsUuid } from "../../database-id-filter.js";
 import { hasPendingRunCleanup } from "../execution-blocker.js";
 import { failedRunWorkspaceHoldRefusesStart, REMOTE_WORKSPACE_WRITER_PENDING_CODE, REMOTE_WORKSPACE_WRITER_PENDING_MESSAGE,
@@ -363,6 +364,13 @@ function readTransientRetryNotBeforeFromRun(
   return Number.isNaN(parsed.getTime()) ? null : parsed;
 }
 
+/** A run on the fallback model can continue on whichever model's allowance returns first. */
+function earliestModelReset(reset: Date | null, limitedRun: typeof heartbeatRuns.$inferSelect | null) {
+  const primaryResetAt = limitedRun && readRunModelFallback(limitedRun)?.primaryResetAt;
+  if (!reset || !primaryResetAt) return reset;
+  return new Date(Math.min(reset.getTime(), Date.parse(primaryResetAt)));
+}
+
 export function readTransientRecoveryContractFromRun(
   run: Pick<typeof heartbeatRuns.$inferSelect, "errorCode" | "resultJson">,
 ) {
@@ -665,7 +673,12 @@ export function createHeartbeatRetries(db: Db, dependencies: HeartbeatRetryDepen
       transientRecovery?.errorFamily === "transient_upstream"
         ? resolveCodexTransientFallbackMode(nextAttempt)
         : null;
-    const transientRetryNotBefore = transientRecovery?.retryNotBefore ?? null;
+    const quotaExhausted = transientRecovery?.errorFamily === "provider_quota";
+    // The agent's fallback model has its own quota, so the task need not wait for this one's reset.
+    // Without a reported reset the next run would try the same model again, so the normal delay stays.
+    const continuesOnModelFallback = quotaExhausted && Boolean(transientRecovery?.retryNotBefore) && canContinueOnModelFallback(agent, run);
+    const transientRetryNotBefore = continuesOnModelFallback ? null
+      : earliestModelReset(transientRecovery?.retryNotBefore ?? null, quotaExhausted ? run : null);
     const contextSnapshot = parseObject(run.contextSnapshot);
     // A retry inherits the durable authorization scope of its source run. Do
     // not promote an untrusted or legacy contextSnapshot.issueId into a new
@@ -750,8 +763,9 @@ export function createHeartbeatRetries(db: Db, dependencies: HeartbeatRetryDepen
       }
     }
 
-    const schedule =
-      transientRetryNotBefore &&
+    const schedule = continuesOnModelFallback
+      ? { ...baseSchedule, delayMs: 0, dueAt: now }
+      : transientRetryNotBefore &&
       transientRetryNotBefore.getTime() > baseSchedule.dueAt.getTime()
         ? {
             ...baseSchedule,
