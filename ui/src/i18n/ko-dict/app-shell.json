@@ -1386,6 +1386,7 @@
   "Voice could not connect. Check microphone permissions and your connection, then try again.": "음성 연결에 실패했습니다. 마이크 권한과 연결을 확인한 뒤 다시 시도하세요.",
   "Wait timeout (ms)": "대기 시간 제한(ms)",
   "Waiting": "대기 중",
+  "Waiting on other tasks": "다른 작업을 기다리는 중",
   "Waiting for AI connection": "AI 연결 대기 중",
   "Waiting for Runner update": "러너 업데이트 대기 중",
   "Waiting for agent files": "에이전트 파일 대기 중",

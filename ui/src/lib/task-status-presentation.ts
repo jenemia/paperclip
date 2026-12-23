@@ -42,6 +42,20 @@ export function taskWaitingLabel(
   return others > 0 ? `Waiting · ${identifier} +${others}` : `Waiting · ${identifier}`;
 }
 
+/**
+ * Column or group a task belongs to on boards and status-grouped lists. A
+ * blocked task whose blockers are progressing gets its own "waiting" lane. It is
+ * display only: the stored status stays `blocked`.
+ */
+export function taskBoardStatus<S extends string>(issue: {
+  status: S;
+  displayStatus?: S | null;
+  blockerAttention?: IssueBlockerAttention | null;
+}): S | "waiting" {
+  const status = issue.displayStatus ?? issue.status;
+  return taskWaitingLabel(status, issue.blockerAttention) ? "waiting" : status;
+}
+
 function blockedAttentionLabel(blockerAttention: IssueBlockerAttention | null | undefined) {
   if (!blockerAttention || blockerAttention.state === "none") return "Blocked";
 
@@ -100,7 +114,8 @@ export function resolveTaskStatusPresentation(input: TaskStatusPresentationInput
     : projectedStatus;
   const waitingLabel = taskWaitingLabel(projectedStatus, blockerAttention);
   return {
-    glyphStatus: waitingLabel ? "in_queue" : visibleStatus,
+    // "waiting" is the board lane itself (see taskBoardStatus), drawn like a waiting task.
+    glyphStatus: waitingLabel || visibleStatus === "waiting" ? "in_queue" : visibleStatus,
     label: waitingLabel ?? taskStatusLabel(visibleStatus),
     ariaLabel: projectedStatus === "blocked" ? blockedAttentionLabel(blockerAttention) : taskStatusLabel(visibleStatus),
   };

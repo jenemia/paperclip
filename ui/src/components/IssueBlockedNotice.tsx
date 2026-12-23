@@ -244,7 +244,7 @@ function SuccessfulRunHandoffInFlightNotice({
 /**
  * Blue "Waiting on live work" variant — rendered in place of the
  * amber notice when `blockerAttention.state === "covered"`: the blocker chain
- * is a healthy plan executing in order and something in it is live.
+ * is a healthy plan executing in order.
  */
 function WaitingOnLiveWorkNotice({
   blockerAttentionState,
@@ -279,6 +279,8 @@ function WaitingOnLiveWorkNotice({
     nowRunning.push(blocker);
   }
 
+  const hasLiveBlocker = runningCount > 0 || nowRunning.length > 0;
+
   const queuedNoun = total === 1 ? "task" : "tasks";
 
   return (
@@ -289,11 +291,11 @@ function WaitingOnLiveWorkNotice({
     >
       <div className="flex items-start gap-2">
         <span className="mt-1.5 flex h-4 w-4 shrink-0 items-center justify-center" aria-hidden>
-          <span className={uiStyle("h-2.5 w-2.5 animate-pulse rounded-full bg-blue-400", "h-2.5 w-2.5 animate-pulse rounded-full bg-interactive")} />
+          <span className={cn(uiStyle("h-2.5 w-2.5 rounded-full bg-blue-400", "h-2.5 w-2.5 rounded-full bg-interactive"), hasLiveBlocker && "animate-pulse")} />
         </span>
         <div className="min-w-0 flex-1 space-y-2">
           <div className="space-y-1">
-            <p className="font-medium leading-5">Waiting on live work</p>
+            <p className="font-medium leading-5">{hasLiveBlocker ? "Waiting on live work" : "Waiting on other tasks"}</p>
             <p className="leading-5">
               Queued behind {total} {queuedNoun} being worked in order. This task
               resumes automatically when the chain is done. Comments still notify the
@@ -583,21 +585,17 @@ export function IssueBlockedNotice({
     );
   };
 
-  // Blue "Waiting on live work" variant: the blocker chain is a healthy plan
-  // executing in order and something in it is live. `covered` is
-  // the only state that goes blue — stalled / needs_attention / none keep the
+  // Blue waiting variant: the server says the blocker chain is progressing, so
+  // this task is waiting its turn, whether or not a run is live right now.
+  // `covered` is the only state that goes blue — stalled / needs_attention / none keep the
   // amber notice byte-for-byte. The successful-run handoff notice is about this
   // task's own finished run, so it always keeps its amber priority styling.
   const liveIds = liveIssueIds ?? EMPTY_LIVE_IDS;
   const chainBlockers = allBlockers ?? blockers;
-  const hasLiveWaitingBlocker = [...chainBlockers, ...terminalBlockers].some((blocker) => (
-    liveIds.has(blocker.id)
-  ));
   const waitingOnLiveWork =
     !showSuccessfulRunHandoff
     && blockerAttention?.state === "covered"
-    && chainBlockers.length > 0
-    && hasLiveWaitingBlocker;
+    && chainBlockers.length > 0;
 
   if (waitingOnLiveWork) {
     return (

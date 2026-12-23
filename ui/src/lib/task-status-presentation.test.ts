@@ -1,6 +1,6 @@
 import type { IssueBlockerAttention } from "@paperclipai/shared";
 import { describe, expect, it } from "vitest";
-import { resolveTaskStatusPresentation } from "./task-status-presentation";
+import { resolveTaskStatusPresentation, taskBoardStatus } from "./task-status-presentation";
 
 describe("execution-backed task status", () => {
   it.each([
@@ -54,5 +54,20 @@ describe("blocked task label", () => {
   ] as Array<Partial<IssueBlockerAttention>>)("stays Blocked when nothing is moving it: %o", (overrides) => {
     expect(resolveTaskStatusPresentation({ status: "blocked", blockerAttention: attention(overrides) }))
       .toMatchObject({ glyphStatus: "blocked", label: "Blocked" });
+  });
+});
+
+describe("task board lane", () => {
+  const attention = { state: "covered" } as IssueBlockerAttention;
+
+  it("moves a covered blocked task to the waiting lane", () => {
+    expect(taskBoardStatus({ status: "blocked", blockerAttention: attention })).toBe("waiting");
+    expect(resolveTaskStatusPresentation({ status: "waiting" })).toMatchObject({ glyphStatus: "in_queue", label: "Waiting" });
+  });
+
+  it("leaves every other task where its status puts it", () => {
+    expect(taskBoardStatus({ status: "blocked" })).toBe("blocked");
+    expect(taskBoardStatus({ status: "todo", blockerAttention: attention })).toBe("todo");
+    expect(taskBoardStatus({ status: "in_progress", displayStatus: "monitoring" })).toBe("monitoring");
   });
 });
