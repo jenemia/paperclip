@@ -3190,6 +3190,14 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
       kind: "active_run_watchdog", status: "active", ownerType: "board", returnOwnerAgentId: agentId,
       cause: "native_adopted_runner_authentication_timeout", fingerprint: `held-${runId}`,
       evidence: { runId }, nextAction: "Resolve the retained runner's ownership.", maxAttempts: 3 }).returning();
+    // The restarted server asked to run again, only to adopt the recorded
+    // process, then gave up. Every run held this way carries both events.
+    await db.insert(heartbeatRunEvents).values([
+      { companyId, agentId, runId, seq: 800, eventType: "native.process_start_requested",
+        payload: { hostname: os.hostname(), providerAttempt: 1 } },
+      { companyId, agentId, runId, seq: 801, eventType: "lifecycle",
+        payload: { reason: "adopted_runner_authentication_timeout" } },
+    ]);
     const readAction = async () => (await db.select().from(issueRecoveryActions)
       .where(eq(issueRecoveryActions.id, action!.id)))[0]!;
     return { ...seeded, readAction };
@@ -3251,7 +3259,7 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
     expect(await selectRecoveryRunsByAgent(agentId)).toHaveLength(1);
   });
 
-  it.each(["no_identity", "other_host", "new_launch", "remote_lease", "live_controller_lease", "resumable"] as const)(
+  it.each(["no_identity", "other_host", "new_launch", "adoption_on_other_host", "adoption_not_refused", "remote_lease", "live_controller_lease", "resumable"] as const)(
     "keeps a held run when its stop is not proven: %s", async condition => {
       const { companyId, agentId, runId, issueId } = await seedHeldNativeRun(await exitedProcess());
       const identity = and(eq(heartbeatRunEvents.runId, runId),
@@ -3261,6 +3269,11 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
         .set({ payload: sql`${heartbeatRunEvents.payload} || '{"hostname":"other-host"}'::jsonb` }).where(identity);
       if (condition === "new_launch") await db.insert(heartbeatRunEvents).values({ companyId, agentId, runId, seq: 900,
         eventType: "native.process_start_requested", payload: {} });
+      if (condition === "adoption_on_other_host") await db.update(heartbeatRunEvents)
+        .set({ payload: { hostname: "other-host" } })
+        .where(and(eq(heartbeatRunEvents.runId, runId), eq(heartbeatRunEvents.seq, 800)));
+      if (condition === "adoption_not_refused") await db.delete(heartbeatRunEvents)
+        .where(and(eq(heartbeatRunEvents.runId, runId), eq(heartbeatRunEvents.seq, 801)));
       if (condition === "remote_lease") await seedEnvironmentLeaseFixture({ companyId, runId, issueId, provider: "daytona" });
       if (condition === "live_controller_lease") await db.update(nativeRunFinalizations)
         .set({ leaseOwner: "other-controller", leaseExpiresAt: new Date(Date.now() + 60_000) })
