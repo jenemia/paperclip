@@ -11,7 +11,8 @@ import { ArtifactRow, ArtifactRowGroup, inlineRowStyle, subjectFromAttachmentRef
 import { isTextAttachment } from "@/lib/issue-attachments";
 import { ArtifactPreview } from "@/components/artifacts/ArtifactCard";
 import { withArtifactThumbnailSize } from "@/components/artifacts/thumbnail-url";
-import { isVideoLikeOutput } from "@/lib/issue-output";
+import { isAudioLikeOutput, isVideoLikeOutput } from "@/lib/issue-output";
+import { AudioAttachmentPlayer } from "@/components/AudioAttachmentPlayer";
 import { AgentAvatar, type AvatarAgent } from "../AgentAvatar";
 import { Identity } from "../Identity";
 import { paperclipHumanAvatarUrl } from "@/lib/issue-chat-human-author";
@@ -543,7 +544,8 @@ function TaskChatBubbleContent({
               if (picture) return <ArtifactRow key={ref.url} subject={subject} onClick={() => openImage(ref.url)} style={inlineRowStyle} />;
               // A text file keeps its link (modifier clicks, copying the address) while a plain click opens the text tab.
               if (textTab) return <ArtifactRow key={ref.url} subject={subject} href={ref.openPath ?? ref.url} external onClick={() => openText?.(ref.id!, ref.name)} style={inlineRowStyle} />;
-              return <ArtifactRow key={ref.url} subject={subject} href={ref.openPath ?? ref.url} external style={inlineRowStyle} />;
+              const player = isAudioLikeOutput(ref.contentType, ref.name) ? <AudioAttachmentPlayer src={ref.openPath ?? ref.url} name={ref.name} compact /> : null;
+              return <ArtifactRow key={ref.url} subject={subject} href={ref.openPath ?? ref.url} external trailing={player} style={inlineRowStyle} />;
             })}
           </ArtifactRowGroup>
         </div>

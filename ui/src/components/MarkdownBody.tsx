@@ -19,6 +19,9 @@ import remarkGfm from "remark-gfm";
 import { cn } from "../lib/utils";
 import { ANALYTICS_MASK_CLASS, ANALYTICS_WORK_CONTENT_CLASS } from "@/lib/analytics/privacy";
 import { MarkdownUrlLink } from "./MarkdownUrlLink";
+import { AudioAttachmentPlayer } from "./AudioAttachmentPlayer";
+import { AudioAttachmentsContext } from "@/context/AudioAttachmentsContext";
+import { attachmentIdFromContentHref } from "../lib/issue-attachments";
 import { MarkdownRecordLink } from "./MarkdownRecordLink";
 import { parseRecordLinkHref } from "../lib/record-link";
 import { recognizeLinkPreview, type LinkPreviewState } from "@paperclipai/shared";
@@ -878,7 +881,9 @@ const MarkdownAnchor: NonNullable<Components["a"]> = ({
     resolveLinkHref,
     knownPrefixes,
     knownPrefixSet,
+    mediaMode,
   } = useContext(MarkdownRenderContext);
+  const audioAttachments = useContext(AudioAttachmentsContext);
   const href = companyPathFromProtocolRelativeHref(rawHref, knownPrefixes);
   const workspaceFileRef = parseWorkspaceFileHref(href);
   if (workspaceFileRef) {
@@ -889,6 +894,11 @@ const MarkdownAnchor: NonNullable<Components["a"]> = ({
         className={typeof anchorProps.className === "string" ? anchorProps.className : undefined}
       />
     );
+  }
+
+  const audioName = mediaMode === "render" ? audioAttachments?.get(attachmentIdFromContentHref(href) ?? "") : undefined;
+  if (href && audioName) {
+    return <AudioAttachmentPlayer src={href} name={audioName}>{linkChildren}</AudioAttachmentPlayer>;
   }
 
   const dataProps = anchorProps as Record<string, unknown>;

@@ -1,6 +1,6 @@
 import type { IssueAttachment } from "@paperclipai/shared";
 import { isMarkdownAttachmentContent } from "@paperclipai/shared";
-import { isImageLikeOutput, isVideoLikeOutput } from "./issue-output";
+import { isAudioLikeOutput, isImageLikeOutput, isVideoLikeOutput } from "./issue-output";
 import { isPatchFile } from "./patch";
 import { isHtmlPreview } from "./html-preview";
 
@@ -35,6 +35,19 @@ export function isVideoAttachment(
   attachment: Pick<IssueAttachment, "contentType" | "originalFilename">,
 ) {
   return isVideoLikeOutput(attachment.contentType, attachment.originalFilename);
+}
+
+export function isAudioAttachment(
+  attachment: Pick<IssueAttachment, "contentType" | "originalFilename">,
+) {
+  return isAudioLikeOutput(attachment.contentType, attachment.originalFilename);
+}
+
+/** The attachment a content link points at, or null for other links and explicit downloads. */
+export function attachmentIdFromContentHref(href: string | undefined): string | null {
+  const match = /^\/api\/attachments\/([^/?#]+)\/content(\?[^#]*)?(?:#|$)/.exec(href ?? "");
+  if (!match || new URLSearchParams(match[2]).has("download")) return null;
+  return match[1]!;
 }
 
 export function isMarkdownAttachment(

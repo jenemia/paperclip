@@ -731,6 +731,26 @@ describe("issue attachment routes", () => {
     expect(Buffer.from(res.body).toString("utf8")).toBe("bcd");
   });
 
+  it("serves audio inline by range, and as a download only when asked", async () => {
+    const storage = createStorageService(Buffer.from("abcdef"));
+    mockIssueService.getAttachmentById.mockResolvedValue({
+      ...makeAttachment("audio/mpeg", "cry.mp3"),
+      byteSize: 6,
+    });
+
+    const app = await createApp(storage);
+    const res = await request(app)
+      .get("/api/attachments/attachment-1/content")
+      .set("Range", "bytes=1-3");
+    expect(res.status).toBe(206);
+    expect(res.headers["content-type"]).toContain("audio/mpeg");
+    expect(res.headers["content-disposition"]).toBe('inline; filename="cry.mp3"');
+    expect(res.headers["content-range"]).toBe("bytes 1-3/6");
+
+    const download = await request(app).get("/api/attachments/attachment-1/content?download=1");
+    expect(download.headers["content-disposition"]).toBe('attachment; filename="cry.mp3"');
+  });
+
   it("forces video downloads when the download path is requested", async () => {
     const storage = createStorageService();
     mockIssueService.getAttachmentById.mockResolvedValue(makeAttachment("video/webm", "clip.webm"));

@@ -19,6 +19,7 @@ import { StatusIcon } from "./StatusIcon";
 import { taskStatusIconProps } from "../lib/task-status-presentation";
 import type { IssueBlockerAttention } from "@paperclipai/shared";
 import { MarkdownWordStreaming } from "./MarkdownWordStreaming";
+import { AudioAttachmentsContext } from "../context/AudioAttachmentsContext";
 import { queryKeys } from "../lib/queryKeys";
 import type { WorkspaceFileAvailabilityTarget } from "../lib/workspace-file-availability";
 
@@ -102,6 +103,30 @@ function renderMarkdown(
 }
 
 describe("MarkdownBody", () => {
+  it("plays links to the task's audio attachments in place and leaves other links alone", () => {
+    const render = (markdown: string, props = {}) => renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <ThemeProvider>
+          <AudioAttachmentsContext.Provider value={new Map([["a1", "cry.mp3"]])}>
+            <MarkdownBody {...props}>{markdown}</MarkdownBody>
+          </AudioAttachmentsContext.Provider>
+        </ThemeProvider>
+      </QueryClientProvider>,
+    );
+    const audio = render("| Name | Listen |\n|---|---|\n| cry | [듣기](/api/attachments/a1/content) |");
+    expect(audio).toContain('<audio src="/api/attachments/a1/content" preload="none">');
+    expect(audio).toContain('aria-label="Play cry.mp3"');
+    expect(audio).toContain("듣기");
+    expect(audio).not.toContain("<a ");
+
+    for (const href of ["/api/attachments/a1/content?download=1", "/api/attachments/other/content", "https://example.com/api/attachments/a1/content"]) {
+      const html = render(`[file](${href})`);
+      expect(html).toContain(`href="${href}"`);
+      expect(html).not.toContain("<audio");
+    }
+    expect(render("[듣기](/api/attachments/a1/content)", { mediaMode: "reference" })).not.toContain("<audio");
+  });
+
   it("renders a company link written as //PREFIX/... as that company path", () => {
     mockUseOptionalCompany.mockReturnValue({ companies: [{ issuePrefix: "RUN" }] });
     const html = renderMarkdown("[Failed run](//RUN/agents/agent-1/runs/run-1)");

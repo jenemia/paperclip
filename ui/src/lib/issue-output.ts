@@ -224,6 +224,16 @@ export function isVideoLikeOutput(
   return VIDEO_FILENAME_EXTENSIONS.some((extension) => filename.endsWith(extension));
 }
 
+/** Audio by MIME type; the file name decides only for generic binary uploads. */
+export function isAudioLikeOutput(
+  contentType: string | null | undefined,
+  originalFilename?: string | null | undefined,
+): boolean {
+  const type = normalizeOutputContentType(contentType);
+  if (type.startsWith("audio/")) return true;
+  return GENERIC_BINARY_CONTENT_TYPES.has(type) && /\.(mp3|m4a|ogg|wav)$/i.test((originalFilename ?? "").trim());
+}
+
 export function isImageContentType(contentType: string | null | undefined): boolean {
   return normalizeOutputContentType(contentType).startsWith("image/");
 }

@@ -4,12 +4,13 @@ import { useContext, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { IssueGalleryContext } from "@/context/IssueGalleryContext";
 import { TextAttachmentContext } from "@/context/TextAttachmentContext";
+import { AudioAttachmentPlayer } from "@/components/AudioAttachmentPlayer";
 import { ImageGalleryModal } from "@/components/ImageGalleryModal";
 import { DataCard } from "@/components/artifacts/RichArtifactCards";
 import { Button } from "@/components/ui/button";
 import { CSV_PREVIEW_MAX_BYTES, loadArtifactCsv } from "@/lib/artifact-card-data";
 import { isTextAttachment } from "@/lib/issue-attachments";
-import { isImageLikeOutput, isVideoLikeOutput } from "@/lib/issue-output";
+import { isAudioLikeOutput, isImageLikeOutput, isVideoLikeOutput } from "@/lib/issue-output";
 import type { FileRowSource } from "./adapters";
 import { ArtifactRow } from "./ArtifactRow";
 import type { ArtifactSubject } from "./kinds";
@@ -62,6 +63,7 @@ export function ArtifactFileRow({
   const trailing = (
     <>
       {statusBadge}
+      {contentPath && isAudioLikeOutput(contentType, filename) ? <AudioAttachmentPlayer src={contentPath} name={filename} compact /> : null}
       {localCsv && !tooLarge && !data.data && !(dataView.kind === "error") ? (
         <Button variant="ghost" size="sm" className="h-7 px-2 text-xs" disabled={data.isFetching} onClick={() => setCsvRequested(true)}>
           {data.isFetching ? "Loading preview…" : "Preview data"}
