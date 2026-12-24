@@ -7,7 +7,7 @@ import type { ActorInfo } from "../types.js";
 import { createOAuthEndpointPolicy } from "./endpoint-policy.js";
 import { createOAuthDiscovery } from "./discovery.js";
 import { asRecord, isSmokeLabOAuthFixture, oauthConfig, normalizeOauthScopes, originOf } from "./metadata.js";
-import { encodeCloudConnectorCodeVerifier, encodeRelayedOAuthCodeVerifier } from "./relay-state.js";
+import { encodeCloudConnectorCodeVerifier, encodeDirectOAuthCodeVerifier, encodeRelayedOAuthCodeVerifier } from "./relay-state.js";
 import { connectionMethodForConnection } from "../connection-methods.js";
 import { GOOGLE_SIGN_IN_CLOUD_ONLY_MESSAGE, googleWorkspaceDraftRequestedScopes, googleWorkspaceSelectedScopes, type GoogleWorkspaceServiceSelection, isGoogleWorkspaceScopeGrant, isGoogleWorkspaceUnifiedSlug } from "@paperclipai/shared";
 import { paperclipGoogleSignInAvailable } from "../../google-sign-in-availability.js";
@@ -627,7 +627,7 @@ export function createOAuthAuthorizationStart(db: Db, dependencies: Dependencies
     }
     let providerState = state;
     let providerRedirectUri = effectiveRedirectUri;
-    let storedCodeVerifier = codeVerifier;
+    let storedCodeVerifier = encodeDirectOAuthCodeVerifier({ codeVerifier, redirectUri: effectiveRedirectUri });
     if (mcpOAuthRelay && relayClient) {
       const relaySubject = authorizationSubjectUserId ?? binding.actorId;
       let relaySession;

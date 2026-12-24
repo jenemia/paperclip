@@ -639,11 +639,42 @@ export function toolAccessRoutes(
     }
   }
 
-  function oauthRedirectUri(req: Request, forInitiation = false) {
+  /**
+   * The provider's callback GET has no browser Origin to prove its address, so
+   * an instance without a configured public URL falls back to the redirect URI
+   * its own sign-in start saved. It is used only when this request arrived at
+   * that exact HTTPS host; the request can select the saved address or nothing.
+   */
+  function startedSignInBaseUrl(req: Request, startedRedirectUri: string | null | undefined) {
+    if (!startedRedirectUri) return null;
+    const forwardedHost = req.header("x-forwarded-host")?.split(",")[0]?.trim();
+    const requestHost = forwardedHost || req.header("host")?.trim();
+    if (!requestHost) return null;
+    try {
+      const started = new URL(startedRedirectUri);
+      if (
+        started.protocol !== "https:"
+        || started.username
+        || started.password
+        || started.toString() !== new URL("/api/tools/oauth/callback", started.origin).toString()
+        || new URL(`https://${requestHost}`).host !== started.host
+      ) return null;
+      return started.origin;
+    } catch {
+      return null;
+    }
+  }
+
+  function oauthRedirectUri(
+    req: Request,
+    forInitiation = false,
+    startedRedirectUri: string | null = null,
+  ) {
     const baseUrl = configuredPublicBaseUrl()
       ?? trustedBrowserBaseUrl(req)
       ?? enrolledConnectorBaseUrl(req)
-      ?? requestLoopbackBaseUrl(req, forInitiation);
+      ?? requestLoopbackBaseUrl(req, forInitiation)
+      ?? startedSignInBaseUrl(req, startedRedirectUri);
     if (!baseUrl) {
       throw unprocessable(
         "This Paperclip needs a browser-reachable HTTPS address (or loopback HTTP) before browser sign-in can start.",
@@ -1897,7 +1928,7 @@ function connectorEnrollmentPrincipal(req: Request): string {
         // A provider denial is bound and consumed by state alone, and a relayed
         // callback carries its authoritative redirect URI inside the local state
         // and sealed broker claim.
-        redirectUri: error || relayClaimId ? "" : oauthRedirectUri(req),
+        redirectUri: error || relayClaimId ? "" : oauthRedirectUri(req, false, pendingState.directRedirectUri),
         actor: getActorInfo(req),
       });
     } catch (callbackError) {

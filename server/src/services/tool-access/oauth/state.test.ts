@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { encodeDirectOAuthCodeVerifier, encodeRelayedOAuthCodeVerifier } from "./relay-state.js";
 import { createOAuthStateStore } from "./state.js";
 
 function mockStateDb(row: Record<string, unknown> | null) {
@@ -91,5 +92,19 @@ describe("createOAuthStateStore session binding", () => {
       sessionId: "user-browser-session-1",
     });
     expect(consumed).toMatchObject({ state: "state-agent-handoff" });
+  });
+});
+
+describe("createOAuthStateStore pending sign-in address", () => {
+  const redirectUri = "https://paperclip.example.test/api/tools/oauth/callback";
+
+  it.each([
+    ["a direct sign-in", encodeDirectOAuthCodeVerifier({ codeVerifier: "verifier-1", redirectUri }), redirectUri],
+    ["a state saved before addresses were recorded", "verifier-1", null],
+    ["a relayed sign-in", encodeRelayedOAuthCodeVerifier({ codeVerifier: "verifier-1", redirectUri }), null],
+    ["a corrupt record", "paperclip-direct-oauth:{", null],
+  ])("reports the started address for %s without exposing the verifier", async (_label, codeVerifier, expected) => {
+    const store = createOAuthStateStore(mockStateDb({ companyId: "company-1", codeVerifier }) as never);
+    expect(await store.peekOAuthState("state-1")).toEqual({ companyId: "company-1", directRedirectUri: expected });
   });
 });
