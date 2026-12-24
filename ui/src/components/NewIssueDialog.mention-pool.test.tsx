@@ -4,6 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { trackRecentAssignee } from "../lib/recent-assignees";
+import { trackRecentProject } from "../lib/recent-projects";
 import { NewIssueDialog } from "./NewIssueDialog";
 
 const state = vi.hoisted(() => ({
@@ -11,12 +13,15 @@ const state = vi.hoisted(() => ({
   newIssueDefaults: {} as Record<string, unknown>,
   listIssues: vi.fn(),
   listCompactIssues: vi.fn(),
+  listAgents: vi.fn(),
+  listProjects: vi.fn(),
 }));
 
 vi.mock("../lib/router", async () => {
   const router = await import("react-router-dom");
   return {
     useNavigate: router.useNavigate,
+    useLocation: router.useLocation,
   };
 });
 
@@ -56,11 +61,11 @@ vi.mock("../api/issues", () => ({
 }));
 
 vi.mock("../api/agents", () => ({
-  agentsApi: { list: vi.fn().mockResolvedValue([]) },
+  agentsApi: { list: state.listAgents },
 }));
 
 vi.mock("../api/projects", () => ({
-  projectsApi: { list: vi.fn().mockResolvedValue([]) },
+  projectsApi: { list: state.listProjects },
 }));
 
 vi.mock("../api/access", () => ({
@@ -132,15 +137,17 @@ vi.mock("@/components/ui/dialog", () => ({
 }));
 
 vi.mock("./task-chat/TaskChatComposer", () => ({
-  TaskChatComposer: ({ workMode, onWorkModeChange, creation }: {
+  TaskChatComposer: ({ workMode, onWorkModeChange, creation, currentAssigneeValue }: {
     workMode: string;
     onWorkModeChange: (mode: string) => void;
-    creation: { details: React.ReactNode };
+    creation: { details: React.ReactNode; contextBar: React.ReactNode };
+    currentAssigneeValue: string;
   }) => (
-    <div data-testid="composer" data-mode={workMode}>
+    <div data-testid="composer" data-mode={workMode} data-assignee={currentAssigneeValue}>
       <button type="button" data-testid="pick-ask" onClick={() => onWorkModeChange("ask")} />
       {creation.details}
       <button>Project</button>
+      {creation.contextBar}
       <div contentEditable />
     </div>
   ),
@@ -171,6 +178,9 @@ describe("NewIssueDialog", () => {
     state.newIssueDefaults = {};
     state.listIssues.mockReset();
     state.listCompactIssues.mockReset();
+    state.listAgents.mockReset().mockResolvedValue([]);
+    state.listProjects.mockReset().mockResolvedValue([]);
+    localStorage.clear();
   });
 
   afterEach(async () => {
@@ -287,6 +297,56 @@ describe("NewIssueDialog", () => {
     ])("does not apply to %s", async (_name, defaults) => {
       await open(defaults);
       expect(mode()).toBe("standard");
+    });
+  });
+
+  describe("page defaults", () => {
+    const project = (id: string, name: string) => ({ id, name, urlKey: name.toLowerCase(), archivedAt: null });
+    const agent = (id: string, name: string) => ({ id, name, role: "general", status: "idle" });
+    const PROJECTS = [project("project-1", "Murim"), project("project-2", "BattleBot")];
+    const openAt = async (path: string, defaults: Record<string, unknown> = {}) => {
+      state.newIssueDefaults = defaults;
+      state.listCompactIssues.mockResolvedValue([]);
+      await act(async () => {
+        root.render(
+          <QueryClientProvider client={queryClient}>
+            <MemoryRouter initialEntries={[path]}><NewIssueDialog /></MemoryRouter>
+          </QueryClientProvider>,
+        );
+      });
+    };
+    const expectSelected = (assignee: string, projectName: string | null) => vi.waitFor(() => {
+      const text = container.textContent ?? "";
+      expect(container.querySelector('[data-testid="composer"]')?.getAttribute("data-assignee")).toBe(`agent:${assignee}`);
+      expect(["Murim", "BattleBot"].filter((name) => text.includes(name))).toEqual(projectName ? [projectName] : []);
+    });
+
+    beforeEach(() => {
+      state.listAgents.mockResolvedValue([agent("agent-pd", "PD"), agent("agent-ops", "총무리더"), agent("agent-coder", "Coder")]);
+      state.listProjects.mockResolvedValue(PROJECTS);
+      // The last selections, which would otherwise be the defaults.
+      trackRecentAssignee("agent-coder", "company-1");
+      trackRecentProject("project-2", "company-1");
+    });
+
+    it.each([
+      ["a project page", "/LYI/projects/murim/issues", {}, "agent-pd", "Murim"],
+      ["the project list button", "/LYI/projects/murim/issues", { projectId: "project-1" }, "agent-pd", "Murim"],
+      ["the dashboard", "/LYI/dashboard", {}, "agent-ops", null],
+      ["other pages", "/LYI/issues", {}, "agent-coder", "BattleBot"],
+      ["an explicit assignee", "/LYI/projects/murim", { assigneeAgentId: "agent-coder" }, "agent-coder", "Murim"],
+    ])("applies to %s", async (_name, path, defaults, assignee, projectName) => {
+      await openAt(path, defaults);
+      await expectSelected(assignee, projectName);
+    });
+
+    it("waits for the page's project when the cached list predates it", async () => {
+      state.listProjects.mockResolvedValue([PROJECTS[1]]);
+      await openAt("/LYI/projects/murim");
+      await expectSelected("agent-pd", null);
+      state.listProjects.mockResolvedValue(PROJECTS);
+      await act(async () => { await queryClient.invalidateQueries(); });
+      await expectSelected("agent-pd", "Murim");
     });
   });
 });
