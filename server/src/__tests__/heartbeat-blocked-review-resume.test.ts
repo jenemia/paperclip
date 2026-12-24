@@ -44,7 +44,7 @@ describeEmbeddedPostgres("blocked review resumed once its blockers resolve", () 
     await tempDb?.cleanup();
   });
 
-  async function seed(blockerStatus: "done" | "in_progress") {
+  async function seed(blockerStatus: "done" | "in_progress", issueStatus: "blocked" | "todo" | "in_progress" = "blocked") {
     const companyId = randomUUID(), reviewerId = randomUUID(), executorId = randomUUID();
     const issueId = randomUUID(), blockerId = randomUUID(), stageId = randomUUID();
     await db.insert(companies).values({ id: companyId, name: "Blocked review",
@@ -58,7 +58,7 @@ describeEmbeddedPostgres("blocked review resumed once its blockers resolve", () 
     await db.insert(heartbeatRuns).values({ companyId, agentId: executorId, status: "running", contextSnapshot: { issueId: randomUUID() } });
     await db.insert(issues).values([
       { id: blockerId, companyId, title: "Blocker", status: blockerStatus, responsibleUserId: "responsible-user" },
-      { id: issueId, companyId, title: "Reviewed task", status: "blocked", blockedTransitionAt: new Date(),
+      { id: issueId, companyId, title: "Reviewed task", status: issueStatus, blockedTransitionAt: issueStatus === "blocked" ? new Date() : null,
         assigneeAgentId: reviewerId, responsibleUserId: "responsible-user",
         executionPolicy: { mode: "normal", commentRequired: true, stages: [{ id: stageId, type: "review", approvalsNeeded: 1,
           participants: [{ id: randomUUID(), type: "agent", agentId: reviewerId, userId: null }] }] },
@@ -71,16 +71,21 @@ describeEmbeddedPostgres("blocked review resumed once its blockers resolve", () 
   }
 
   const readIssue = (id: string) => db.select().from(issues).where(eq(issues.id, id)).then((rows) => rows[0]!);
-  const wake = (agentId: string, issueId: string) => heartbeat.wakeup(agentId, {
-    source: "automation", triggerDetail: "system", reason: "issue_blockers_resolved",
-    payload: { issueId }, contextSnapshot: { issueId, wakeReason: "issue_blockers_resolved" },
+  const wake = (agentId: string, issueId: string, wakeReason = "issue_blockers_resolved") => heartbeat.wakeup(agentId, {
+    source: "automation", triggerDetail: "system", reason: wakeReason,
+    payload: { issueId }, contextSnapshot: { issueId, wakeReason },
   });
 
   it.each([
-    ["done", "Approved.", "approved"],
-    ["in_progress", "Changes requested: the heading is missing.", "changes_requested"],
-  ])("lets the woken native reviewer record %s", async (status, comment, outcome) => {
-    const { companyId, reviewerId, issueId } = await seed("done");
+    ["blocked", "issue_blockers_resolved", "done", "Approved.", "approved"],
+    ["blocked", "issue_blockers_resolved", "in_progress", "Changes requested: the heading is missing.", "changes_requested"],
+    // Execution recovery puts a blocked task back to todo before the reviewer runs again.
+    ["todo", "issue_recovery_action_restored", "done", "Approved.", "approved"],
+    // A recovered run keeps the wake reason of the review request it replaces.
+    ["todo", "execution_review_requested", "done", "Approved.", "approved"],
+    ["in_progress", "issue_continuation_needed", "done", "Approved.", "approved"],
+  ] as const)("lets the reviewer of a %s task woken by %s record %s", async (issueStatus, wakeReason, status, comment, outcome) => {
+    const { companyId, reviewerId, issueId } = await seed("done", issueStatus);
     let seen: { status: string; executionRunId: string | null; runId: string } | null = null;
     let response: { status: number; body: unknown } | null = null;
     mockAdapterExecute.mockReset();
@@ -103,7 +108,7 @@ describeEmbeddedPostgres("blocked review resumed once its blockers resolve", () 
       return result;
     });
 
-    await wake(reviewerId, issueId);
+    await wake(reviewerId, issueId, wakeReason);
     await vi.waitFor(() => expect(response).not.toBeNull(), { timeout: 30_000, interval: 100 });
 
     expect(seen).toMatchObject({ status: "in_review", executionRunId: seen!.runId });

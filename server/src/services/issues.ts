@@ -281,6 +281,7 @@ import {
   buildInitialIssueMonitorFields,
   normalizeIssueExecutionPolicy,
   parseIssueExecutionState,
+  PENDING_REVIEW_RESUMABLE_STATUSES,
 } from "./issue-execution-policy.js";
 import { assertQualityReviewPolicyMutation, assertQualityReviewPolicyReuse, assertRequiredQualityReviewComplete, requiredQualityReview } from "./required-quality-review.js";
 import { instanceSettingsService } from "./instance-settings.js";
@@ -14660,13 +14661,13 @@ export function issueService(db: Db) {
       }),
 
     /**
-     * A reviewer's or approver's own blocker leaves the task Blocked with its
-     * stage still pending, and no checkout touches a pending stage. Put it back
-     * in review for the run that was woken, so that run can record its
-     * decision. The run's execution lock and the stage itself are unchanged.
+     * A reviewer's or approver's own blocker, or execution recovery, can leave
+     * the task outside In Review with its stage still pending, and no checkout
+     * touches a pending stage. Put it back in review for the run that was
+     * woken, so that run can record its decision. The run's execution lock and the stage itself are unchanged.
      * Returns null when the task is no longer eligible.
      */
-    resumeBlockedReview: async (input: {
+    resumePendingReview: async (input: {
       companyId: string;
       issueId: string;
       agentId: string;
@@ -14687,7 +14688,8 @@ export function issueService(db: Db) {
           .where(and(eq(issues.id, issueId), eq(issues.companyId, companyId)))
           .for("update")
           .then((rows) => rows[0] ?? null);
-        if (!current || current.status !== "blocked" || current.assigneeAgentId !== agentId) return null;
+        if (!current || current.assigneeAgentId !== agentId) return null;
+        if (!PENDING_REVIEW_RESUMABLE_STATUSES.some((status) => status === current.status)) return null;
         if (current.executionRunId && current.executionRunId !== runId) return null;
         const state = parseIssueExecutionState(current.executionState);
         if (state?.status !== "pending" || state.currentParticipant?.agentId !== agentId) return null;

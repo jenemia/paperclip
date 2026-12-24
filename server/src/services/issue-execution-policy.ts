@@ -413,6 +413,9 @@ export function normalizeIssueExecutionPolicy(input: unknown): IssueExecutionPol
   };
 }
 
+/** Statuses a task with a pending review or approval stage can be returned to review from. */
+export const PENDING_REVIEW_RESUMABLE_STATUSES = ["blocked", "todo", "in_progress"] as const;
+
 export function parseIssueExecutionState(input: unknown): IssueExecutionState | null {
   if (input == null) return null;
   const parsed = issueExecutionStateSchema.safeParse(input);

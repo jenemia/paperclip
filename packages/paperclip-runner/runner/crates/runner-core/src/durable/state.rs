@@ -1739,7 +1739,9 @@ fn sensitive_key(key: &str, value: &Value) -> bool {
             | "pretokens"
             | "posttokens"
     ) {
-        return !value.is_number();
+        // Null is an unreported count, not a credential. Replacing it with
+        // text breaks the closed event schema (context.compacted).
+        return !value.is_number() && !value.is_null();
     }
     let credential_name = [
         "value",
@@ -2980,6 +2982,31 @@ mod tests {
             preserve_bounded_display_content("plan.proposed", &payload, sanitize_value(&payload))
                 .unwrap();
         assert_eq!(stored["markdown"].as_str(), Some(markdown.as_str()));
+    }
+
+    #[test]
+    fn compaction_without_token_counts_survives_the_durable_writer() {
+        use super::*;
+        let payload = json!({
+            "schema": "paperclip.context.compacted.v1",
+            "compactionId": "compaction-1",
+            "reason": "context_window",
+            "preTokens": null,
+            "postTokens": null,
+            "sameSession": true,
+        });
+        let stored = preserve_bounded_display_content(
+            "context.compacted",
+            &payload,
+            sanitize_value(&payload),
+        )
+        .unwrap();
+        assert_eq!(stored, payload);
+        // A string under a counter name is still treated as a credential.
+        assert_eq!(
+            sanitize_value(&json!({"preTokens": "abc"}))["preTokens"],
+            "[REDACTED]"
+        );
     }
 
     #[test]
