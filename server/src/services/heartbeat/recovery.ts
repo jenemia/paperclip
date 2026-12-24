@@ -41,7 +41,7 @@ import {
   hasStopOnlyCleanup,
   settleStopOnlyCleanup,
 } from "../sandbox-stop-and-retain.js";
-import { discoverSettledNativeRunProcesses, inspectSettledNativeRunProcess, PROCESS_IDENTITY_RECORDED, PROCESS_START_REQUESTED, recordedLocalExecutionStopped, recordNativeLocalProcessStopInTransaction, retryPendingSettledNativeRunProcesses } from "../native-local-process-stop.js";
+import { discoverSettledNativeRunProcesses, inspectSettledNativeRunProcess, PROCESS_IDENTITY_RECORDED, PROCESS_START_REQUESTED, readCurrentLaunchEvent, recordedLocalExecutionStopped, recordNativeLocalProcessStopInTransaction, retryPendingSettledNativeRunProcesses } from "../native-local-process-stop.js";
 import { portableTaskPreparationLeaseId } from "../plugin-task-ownership.js";
 import { retireInheritedRemoteRunnerIdentity } from "../native-runtime/native-inherited-runner-retry.js";
 import {
@@ -2137,19 +2137,10 @@ export function createHeartbeatRecovery(db: Db, dependencies: HeartbeatRecoveryD
     return { swept: rows.length, destroyed, capped };
   }
 
-  async function nativeProcessIsLocal(run: HeartbeatRun) {
+  async function nativeProcessIsLocal(run: HeartbeatRun, options: { refusedAdoption?: boolean } = {}) {
     const profile = parseObject(run.runnerProfileJson);
     if (profile.nativeWorkspaceSync != null || profile.remoteWorkspace != null) return false;
-    const [identity] = await db.select({
-      eventType: heartbeatRunEvents.eventType,
-      agentId: heartbeatRunEvents.agentId,
-      payload: heartbeatRunEvents.payload,
-    }).from(heartbeatRunEvents).where(and(
-      eq(heartbeatRunEvents.companyId, run.companyId),
-      eq(heartbeatRunEvents.runId, run.id),
-      isNull(heartbeatRunEvents.sourceEventId),
-      inArray(heartbeatRunEvents.eventType, [PROCESS_START_REQUESTED, PROCESS_IDENTITY_RECORDED]),
-    )).orderBy(desc(heartbeatRunEvents.seq)).limit(1);
+    const identity = await readCurrentLaunchEvent(db, run, options);
     const recorded = identity?.payload;
     if (identity?.eventType !== PROCESS_IDENTITY_RECORDED || identity.agentId !== run.agentId ||
         recorded?.targetKind !== "local" || recorded.hostname !== os.hostname() ||
@@ -2164,10 +2155,10 @@ export function createHeartbeatRecovery(db: Db, dependencies: HeartbeatRecoveryD
   /** A held run ends only on proof that its recorded local process is gone. A
    * missing, remote or foreign identity proves nothing and keeps the hold. */
   async function heldNativeRunProcess(run: HeartbeatRun): Promise<"stopped" | "alive" | "unproven"> {
-    if (!run.processPid || !await nativeProcessIsLocal(run)) return "unproven";
+    if (!run.processPid || !await nativeProcessIsLocal(run, { refusedAdoption: true })) return "unproven";
     if (isProcessAlive(run.processPid) || (run.processGroupId && isProcessGroupAlive(run.processGroupId))) return "alive";
-    if (!await recordedLocalExecutionStopped(db, run)) return "unproven";
-    // Also rule out another runner launched for this run under a new identity.
+    if (!await recordedLocalExecutionStopped(db, run, { refusedAdoption: true })) return "unproven";
+    // Also rule out another runner launched for this run without an identity.
     const { noLocalRunnerProcessForRun } = await import("../native-runtime/native-session-executor.js");
     return await noLocalRunnerProcessForRun(run.id) ? "stopped" : "alive";
   }
@@ -2701,7 +2692,7 @@ export function createHeartbeatRecovery(db: Db, dependencies: HeartbeatRecoveryD
       if (nativeWorkspaceFinalizationPending) continue;
       const nativeRun = run.runtimeMode === "native";
       const nativeLocalProcess = nativeRun && !!(run.processPid || run.processGroupId) &&
-        await nativeProcessIsLocal(run);
+        (ownershipHeld || await nativeProcessIsLocal(run));
       const nativeProcessPidAlive =
         nativeLocalProcess && !!run.processPid && isProcessAlive(run.processPid);
       const nativeProcessGroupAlive =

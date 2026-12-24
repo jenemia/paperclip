@@ -32,15 +32,39 @@ function absent(pid: number): boolean {
   }
 }
 
+/** The event that names a run's current process: its latest launch event.
+ *
+ * A restarted server records a start request before it adopts the process that
+ * is already running. When that adoption timed out, the request launched
+ * nothing, so `refusedAdoption` looks past it to the recorded identity. It does
+ * so only when the timeout is the last word on the run and every such request
+ * came from this host, where the caller must also find no runner for the run. */
+export async function readCurrentLaunchEvent(db: Db, run: { id: string; companyId: string },
+  options: { refusedAdoption?: boolean } = {}) {
+  const launches = inArray(heartbeatRunEvents.eventType, [PROCESS_START_REQUESTED, PROCESS_IDENTITY_RECORDED]);
+  const refusal = and(eq(heartbeatRunEvents.eventType, "lifecycle"),
+    sql`${heartbeatRunEvents.payload} ->> 'reason' = 'adopted_runner_authentication_timeout'`);
+  const read = (condition: typeof launches | undefined, limit: number) => db.select({
+    seq: heartbeatRunEvents.seq, eventType: heartbeatRunEvents.eventType,
+    agentId: heartbeatRunEvents.agentId, payload: heartbeatRunEvents.payload,
+  }).from(heartbeatRunEvents).where(and(eq(heartbeatRunEvents.companyId, run.companyId),
+    eq(heartbeatRunEvents.runId, run.id), isNull(heartbeatRunEvents.sourceEventId), condition))
+    .orderBy(desc(heartbeatRunEvents.seq)).limit(limit);
+  const [latest] = await read(options.refusedAdoption ? or(launches, refusal) : launches, 1);
+  if (!options.refusedAdoption || latest?.eventType !== "lifecycle") return latest;
+  const [identity] = await read(eq(heartbeatRunEvents.eventType, PROCESS_IDENTITY_RECORDED), 1);
+  if (!identity) return undefined;
+  const requests = await read(and(eq(heartbeatRunEvents.eventType, PROCESS_START_REQUESTED),
+    gt(heartbeatRunEvents.seq, identity.seq)), 100);
+  return requests.length < 100 && requests.every(request => request.payload?.hostname === os.hostname()) ? identity : undefined;
+}
+
 /** A fresh workspace is not process containment. Bind an OS observation to
  * the original host, process birth, and launch event before accepting it. */
 export async function recordedLocalExecutionStopped(db: Db, run: Pick<typeof heartbeatRuns.$inferSelect,
-  "id" | "companyId" | "processPid" | "processGroupId" | "processStartedAt"> & { processHostHash?: string | null }) {
-  const [identity] = await db.select({ eventType: heartbeatRunEvents.eventType, payload: heartbeatRunEvents.payload }).from(heartbeatRunEvents).where(and(
-    eq(heartbeatRunEvents.companyId, run.companyId), eq(heartbeatRunEvents.runId, run.id),
-    inArray(heartbeatRunEvents.eventType, [PROCESS_START_REQUESTED, PROCESS_IDENTITY_RECORDED]),
-    isNull(heartbeatRunEvents.sourceEventId),
-  )).orderBy(desc(heartbeatRunEvents.seq)).limit(1);
+  "id" | "companyId" | "processPid" | "processGroupId" | "processStartedAt"> & { processHostHash?: string | null },
+  options: { refusedAdoption?: boolean } = {}) {
+  const identity = await readCurrentLaunchEvent(db, run, options);
   const recorded = identity?.payload;
   if (identity?.eventType !== PROCESS_IDENTITY_RECORDED || recorded?.targetKind !== "local" || recorded.hostname !== os.hostname() ||
       recorded.processPid !== run.processPid || recorded.processGroupId !== run.processGroupId ||
