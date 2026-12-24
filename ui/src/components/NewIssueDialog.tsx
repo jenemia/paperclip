@@ -18,7 +18,8 @@ import { accessApi } from "../api/access";
 import { authApi } from "../api/auth";
 import { buildCompanyUserInlineOptions, buildMarkdownMentionOptions, isAgentTaskTarget } from "../lib/company-members";
 import { queryKeys } from "../lib/queryKeys";
-import { useNavigate } from "../lib/router";
+import { useLocation, useNavigate } from "../lib/router";
+import { findProjectByRouteRef, newTaskPageFromPath } from "../lib/new-task-page-defaults";
 import {
   defaultExecutionWorkspaceModeForProject,
   defaultProjectWorkspaceIdForProject,
@@ -466,6 +467,12 @@ function AccountNewIssueDialog({ ignoreDefaults }: { ignoreDefaults: boolean }) 
   const { companies, selectedCompanyId: effectiveCompanyId } = useCompany();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const { pathname } = useLocation();
+  // Sub-tasks take their defaults from the parent, not from the current page.
+  const launchPage = useMemo(
+    () => newIssueDefaults.parentId ? null : newTaskPageFromPath(pathname),
+    [newIssueDefaults.parentId, pathname],
+  );
   const { pushToast } = useToastActions();
   const { enabled: streamlinedUiEnabled } = useStreamlinedUiEnabled();
   const { enabled: coordinatorEnabled } = useCoordinatorWorkspaceEnabled();
@@ -1398,20 +1405,37 @@ function AccountNewIssueDialog({ ignoreDefaults }: { ignoreDefaults: boolean }) 
     const available = new Set(assigneeOptions.map((option) => option.id));
     const recent = getCompanyRecentAssigneeSelectionIds(effectiveCompanyId).find((value) => available.has(value));
     const targets = agents.filter(isAgentTaskTarget);
+    const pageAssignee = launchPage && targets.find((agent) => agent.name === launchPage.assigneeName);
+    if (pageAssignee) {
+      setAssigneeValue(assigneeValueFromSelection({ assigneeAgentId: pageAssignee.id }));
+      return;
+    }
     const fallback = targets.find((agent) => agent.id === primaryAgent?.primaryAgentId)
       ?? targets.find((agent) => agent.role === "ceo") ?? targets[0];
     setAssigneeValue(recent ?? (fallback ? assigneeValueFromSelection({ assigneeAgentId: fallback.id }) : ""));
-  }, [newIssueOpen, effectiveCompanyId, agents, assigneeOptions, sessionFetched, membersFetched, primaryAgent?.loading, primaryAgent?.primaryAgentId]);
+  }, [newIssueOpen, effectiveCompanyId, agents, assigneeOptions, sessionFetched, membersFetched, primaryAgent?.loading, primaryAgent?.primaryAgentId, launchPage]);
   useEffect(() => {
     if (!newIssueOpen || !effectiveCompanyId || !defaultProjectPendingRef.current || !projects) return;
+    if (launchPage?.kind === "project") {
+      const pageProject = findProjectByRouteRef(orderedProjects, launchPage.projectRef);
+      // A cached list can predate this project; stay pending until it arrives.
+      if (!pageProject) return;
+      defaultProjectPendingRef.current = false;
+      setProjectId(pageProject.id);
+      return;
+    }
     defaultProjectPendingRef.current = false;
+    if (launchPage?.kind === "dashboard") {
+      setProjectId("");
+      return;
+    }
     const available = new Set(orderedProjects.filter((project) => !project.archivedAt).map((project) => project.id));
     const last = getLastProjectId(effectiveCompanyId);
     const remembered = last !== undefined
       ? (available.has(last) ? last : "")
       : (getRecentProjectIds().find((id) => available.has(id)) ?? "");
     setProjectId(remembered);
-  }, [newIssueOpen, effectiveCompanyId, projects, orderedProjects]);
+  }, [newIssueOpen, effectiveCompanyId, projects, orderedProjects, launchPage]);
   const projectOptions = useMemo<InlineEntityOption[]>(
     () =>
       orderedProjects.map((project) => ({

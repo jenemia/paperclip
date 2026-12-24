@@ -19,6 +19,7 @@ import { useCompany } from "@/context/CompanyContext";
 import { useDialog } from "@/context/DialogContext";
 import { queryKeys } from "@/lib/queryKeys";
 import { trackRecentAssignee, trackRecentAssigneeUser } from "@/lib/recent-assignees";
+import { DASHBOARD_ASSIGNEE_NAME, PROJECT_PAGE_ASSIGNEE_NAME } from "@/lib/new-task-page-defaults";
 import { trackRecentProject } from "@/lib/recent-projects";
 import { rememberComposerEffort } from "@/lib/recent-composer-effort";
 import {
@@ -30,7 +31,9 @@ import {
 } from "../../fixtures/paperclipData";
 
 const COMPANY_ID = "company-storybook";
-const NEW_TASK_AGENTS = [...storybookAgents, { ...storybookAgents[2]!, id: "agent-ceo", name: "CEO", role: "ceo" }].map((agent) =>
+const NEW_TASK_AGENTS = [...storybookAgents, { ...storybookAgents[2]!, id: "agent-ceo", name: "CEO", role: "ceo" },
+  ...[PROJECT_PAGE_ASSIGNEE_NAME, DASHBOARD_ASSIGNEE_NAME].map((name, index) => ({ ...storybookAgents[2]!, id: `agent-page-default-${index}`, name })),
+].map((agent) =>
   agent.id === "agent-codex"
     ? { ...agent, adapterConfig: { ...agent.adapterConfig, model: "gpt-6-sol" }, appearance: appearanceForPalette("electric-grove") }
     : { ...agent, appearance: appearanceForPalette("pink-lemonade") },
@@ -251,6 +254,25 @@ export const ReturningPreferences: Story = {
     await expect(page.getByTestId("task-chat-composer-context")).toHaveTextContent("Board UI");
     await userEvent.click(page.getByRole("button", { name: "Select model and effort" }));
     await waitFor(() => expect(page.getByTestId("selected-effort")).toHaveTextContent("High"));
+  },
+};
+// The page the dialog opens from wins over the remembered agent and project.
+export const FromProjectPage: Story = {
+  args: { rememberedAssignee: "agent", rememberedProject: true },
+  parameters: { initialEntries: ["/PAP/projects/agent-runtime/issues"] },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    await waitFor(() => expect(page.getByTestId("task-chat-composer-assignee-label")).toHaveTextContent(PROJECT_PAGE_ASSIGNEE_NAME));
+    await expect(page.getByTestId("task-chat-composer-context")).toHaveTextContent("Agent Runtime");
+  },
+};
+export const FromDashboard: Story = {
+  args: { rememberedAssignee: "agent", rememberedProject: true },
+  parameters: { initialEntries: ["/PAP/dashboard"] },
+  play: async ({ canvasElement }) => {
+    const page = within(canvasElement.ownerDocument.body);
+    await waitFor(() => expect(page.getByTestId("task-chat-composer-assignee-label")).toHaveTextContent(DASHBOARD_ASSIGNEE_NAME));
+    await expect(page.getByTestId("task-chat-composer-context")).not.toHaveTextContent("Board UI");
   },
 };
 export const MobileReturningPreferences: Story = {
