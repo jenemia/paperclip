@@ -16,6 +16,10 @@ it("shows a covered blocked task as waiting and a stuck one as blocked", () => {
     ["Play cry.mp3", "cry.mp3 재생"],
     ["Pause cry.mp3", "cry.mp3 일시 중지"],
     ["Play the game", "Play the game"],
+    ["12/24: 1,204 runs", "12/24: 실행 1,204회"],
+    ["12/24: 1 task", "12/24: 작업 1개"],
+    ["3.5 pp", "3.5%p"],
+    ["vs 12/13–12/18", "12/13–12/18 대비"],
   ];
   for (const [english] of texts) {
     const span = document.body.appendChild(document.createElement("span"));

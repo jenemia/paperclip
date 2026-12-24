@@ -87,6 +87,10 @@ Keep each refreshed dashboard entry on one line. Reserve space for the assignee,
 
 Use the shared input and select components for forms. A native field with specialized sizing can pair `border` and `field-outline` for the same edge, placeholder, invalid and focus states. On touch screens, keep color swatches square inside larger tap targets and show the choice with a ring and pressed state.
 
+### Daily charts
+
+Build daily charts with `DayChart` inside a `ChartCard`, and wrap neighbours in `ChartRangeGroup` so they zoom together and share the crosshair. Every change names the two periods it compares, and leaves out today because the day is not over. Clicking a day opens its causes or tasks in the same card. Use `Sparkline` under a metric only with real history, and caption what it counts.
+
 ### List headers with UI Refresh
 
 Use the shared `data-canonical-toolbar` and `ToolbarSearch` components for list views. Keep scope and search together, then layout and filter controls. Place the neutral create action at the trailing edge. Use `--selected` and `--foreground` for the active layout and sort direction. Keep search muted at rest, with a neutral focus ring. Use the same field in split panes. Clearing a query with Escape or the clear button keeps the field focused.

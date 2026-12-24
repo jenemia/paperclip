@@ -159,14 +159,14 @@ const activityRuns: HeartbeatRun[] = [
 ];
 
 const activityIssues = [
-  { priority: "high", status: "in_progress", createdAt: daysAgo(13) },
-  { priority: "critical", status: "blocked", createdAt: daysAgo(11) },
-  { priority: "medium", status: "todo", createdAt: daysAgo(9) },
-  { priority: "medium", status: "in_review", createdAt: daysAgo(9, 16) },
-  { priority: "low", status: "done", createdAt: daysAgo(6) },
-  { priority: "high", status: "todo", createdAt: daysAgo(4) },
-  { priority: "critical", status: "in_progress", createdAt: daysAgo(2) },
-  { priority: "medium", status: "done", createdAt: daysAgo(1) },
+  { id: "issue-chart-1", identifier: "PAP-101", title: "Draft the launch checklist", priority: "high", status: "in_progress", createdAt: daysAgo(13) },
+  { id: "issue-chart-2", identifier: "PAP-102", title: "Unblock the billing import", priority: "critical", status: "blocked", createdAt: daysAgo(11) },
+  { id: "issue-chart-3", identifier: "PAP-103", title: "Write onboarding copy", priority: "medium", status: "todo", createdAt: daysAgo(9) },
+  { id: "issue-chart-4", identifier: "PAP-104", title: "Review the audit log export", priority: "medium", status: "in_review", createdAt: daysAgo(9, 16) },
+  { id: "issue-chart-5", identifier: "PAP-105", title: "Tidy the skills catalog", priority: "low", status: "done", createdAt: daysAgo(6) },
+  { id: "issue-chart-6", identifier: "PAP-106", title: "Plan the weekly report", priority: "high", status: "todo", createdAt: daysAgo(4) },
+  { id: "issue-chart-7", identifier: "PAP-107", title: "Fix the retry banner", priority: "critical", status: "in_progress", createdAt: daysAgo(2) },
+  { id: "issue-chart-8", identifier: "PAP-108", title: "Publish the changelog", priority: "medium", status: "done", createdAt: daysAgo(1) },
 ];
 
 const kanbanIssues: Issue[] = [

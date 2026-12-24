@@ -23,6 +23,7 @@ import { agentRuntimeStateQueryOptions } from "../lib/agent-runtime-state-query"
 import { instanceSettingsApi } from "../api/instanceSettings";
 import { ApiError } from "../api/client";
 import { ChartCard, RunActivityChart, PriorityChart, IssueStatusChart, SuccessRateChart } from "../components/ActivityCharts";
+import { ChartRangeGroup } from "../components/DayChart";
 import { SHOW_TASK_PRIORITY_UI } from "../lib/ui-flags";
 import { activityApi } from "../api/activity";
 import { accessApi } from "../api/access";
@@ -1309,23 +1310,25 @@ function AgentOverview({
       <LatestRunCard runs={runs} agentId={agentRouteId} issuesById={issuesById} />
 
       {/* Charts */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-        <ChartCard title="Run Activity" subtitle="Last 14 days">
-          <RunActivityChart runs={runs} />
-        </ChartCard>
-        {/* PAP-411: "Tasks by Priority" chart hidden behind SHOW_TASK_PRIORITY_UI. */}
-        {SHOW_TASK_PRIORITY_UI && (
-          <ChartCard title="Tasks by Priority" subtitle="Last 14 days">
-            <PriorityChart issues={assignedIssues} />
+      <ChartRangeGroup>
+        <div className={cn("grid grid-cols-1 gap-4 sm:grid-cols-2", SHOW_TASK_PRIORITY_UI ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
+          <ChartCard title="Run Activity" subtitle="Last 14 days">
+            <RunActivityChart runs={runs} />
           </ChartCard>
-        )}
-        <ChartCard title="Tasks by Status" subtitle="Last 14 days">
-          <IssueStatusChart issues={assignedIssues} />
-        </ChartCard>
-        <ChartCard title="Success Rate" subtitle="Last 14 days">
-          <SuccessRateChart runs={runs} />
-        </ChartCard>
-      </div>
+          {/* PAP-411: "Tasks by Priority" chart hidden behind SHOW_TASK_PRIORITY_UI. */}
+          {SHOW_TASK_PRIORITY_UI && (
+            <ChartCard title="Tasks by Priority" subtitle="Last 14 days">
+              <PriorityChart issues={assignedIssues} />
+            </ChartCard>
+          )}
+          <ChartCard title="Tasks by Status" subtitle="Last 14 days">
+            <IssueStatusChart issues={assignedIssues} />
+          </ChartCard>
+          <ChartCard title="Success Rate" subtitle="Last 14 days">
+            <SuccessRateChart runs={runs} />
+          </ChartCard>
+        </div>
+      </ChartRangeGroup>
 
       {/* Recent Issues */}
       <div className="space-y-3">

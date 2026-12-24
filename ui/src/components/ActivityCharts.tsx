@@ -1,88 +1,38 @@
 import { uiStyle } from "@/lib/ui-refresh";
+import { useMemo, type ReactNode } from "react";
 import type { DashboardRunActivityDay, HeartbeatRun } from "@paperclipai/shared";
-
-/* ---- Utilities ---- */
-
-export function getLast14Days(): string[] {
-  return Array.from({ length: 14 }, (_, i) => {
-    const d = new Date();
-    d.setDate(d.getDate() - (13 - i));
-    return d.toISOString().slice(0, 10);
-  });
-}
-
-function formatDayLabel(dateStr: string): string {
-  const d = new Date(dateStr + "T12:00:00");
-  return `${d.getMonth() + 1}/${d.getDate()}`;
-}
+import { Link } from "@/lib/router";
+import { dayKeyOf, getLast14Days } from "@/lib/day-chart";
+import { ChartRangeLabel, DayChart, EnsureChartRange, type DaySeries, type DayValues } from "./DayChart";
 
 function emptyRunDay(date: string): DashboardRunActivityDay {
   return { date, succeeded: 0, failed: 0, recovered: 0, other: 0, total: 0, failedByErrorCode: {} };
 }
 
-const runSegmentColors = {
-  succeeded: "var(--status-task-icon-done)",
-  recovered: "var(--status-task-todo)",
-  failed: "var(--status-task-icon-blocked)",
-  other: "var(--hex-737373)",
-} as const;
+const runSeries: DaySeries[] = [
+  { key: "succeeded", label: "Succeeded", color: "var(--status-task-icon-done)" },
+  { key: "recovered", label: "Recovered", color: "var(--status-task-todo)" },
+  { key: "failed", label: "Failed", color: "var(--status-task-icon-blocked)" },
+  { key: "other", label: "Other", color: "var(--hex-737373)" },
+];
 
-// Compact per-day tooltip that also attributes failures to their error class.
-function runDayTooltip(entry: DashboardRunActivityDay): string {
-  const lines = [`${entry.date}: ${entry.total} run${entry.total === 1 ? "" : "s"}`];
-  if (entry.succeeded > 0) lines.push(`  succeeded: ${entry.succeeded}`);
-  if (entry.recovered > 0) lines.push(`  recovered: ${entry.recovered} (retry succeeded)`);
-  if (entry.failed > 0) {
-    lines.push(`  failed: ${entry.failed}`);
-    const codes = Object.entries(entry.failedByErrorCode ?? {}).sort((a, b) => b[1] - a[1]);
-    for (const [code, count] of codes) lines.push(`    ${code}: ${count}`);
-  }
-  if (entry.other > 0) lines.push(`  other: ${entry.other}`);
-  return lines.join("\n");
-}
-
-/* ---- Sub-components ---- */
-
-function DateLabels({ days }: { days: string[] }) {
+export function ChartCard({ title, subtitle, children }: { title: string; subtitle?: string; children: ReactNode }) {
   return (
-    <div className="flex gap-(--sz-3px) mt-1.5">
-      {days.map((day, i) => (
-        <div key={day} className="flex-1 text-center">
-          {(i === 0 || i === 6 || i === 13) ? (
-            <span className="text-(length:--text-nano) text-muted-foreground tabular-nums">{formatDayLabel(day)}</span>
-          ) : null}
+    <EnsureChartRange>
+      <div className="min-w-0 border border-border rounded-lg p-4 space-y-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3">
+          <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+          <ChartRangeLabel>
+            {subtitle && <span className={uiStyle("text-(length:--text-nano) text-muted-foreground/60", "text-(length:--text-nano) text-muted-foreground")}>{subtitle}</span>}
+          </ChartRangeLabel>
         </div>
-      ))}
-    </div>
-  );
-}
-
-function ChartLegend({ items }: { items: { color: string; label: string }[] }) {
-  return (
-    <div className="flex flex-wrap gap-x-2.5 gap-y-0.5 mt-2">
-      {items.map(item => (
-        <span key={item.label} className="flex items-center gap-1 text-(length:--text-nano) text-muted-foreground">
-          <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
-          {item.label}
-        </span>
-      ))}
-    </div>
-  );
-}
-
-export function ChartCard({ title, subtitle, children }: { title: string; subtitle?: string; children: React.ReactNode }) {
-  return (
-    <div className="border border-border rounded-lg p-4 space-y-3">
-      <div>
-        <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
-        {subtitle && <span className={uiStyle("text-(length:--text-nano) text-muted-foreground/60", "text-(length:--text-nano) text-muted-foreground")}>{subtitle}</span>}
+        {children}
       </div>
-      {children}
-    </div>
+    </EnsureChartRange>
   );
 }
 
-/* ---- Chart Components ---- */
+/* ---- Runs ---- */
 
 type RunChartProps =
   | { activity?: DashboardRunActivityDay[] | null; runs?: never }
@@ -119,104 +69,181 @@ function resolveRunActivity(props: RunChartProps): DashboardRunActivityDay[] {
   return [];
 }
 
-export function RunActivityChart(props: RunChartProps) {
-  const activity = resolveRunActivity(props);
-  const days = activity.length > 0 ? activity.map((day) => day.date) : getLast14Days();
-  const grouped = new Map(activity.map((day) => [day.date, day]));
+function useRunDays({ activity, runs }: RunChartProps) {
+  return useMemo(() => {
+    const entries = resolveRunActivity({ activity, runs } as RunChartProps);
+    const byDay = new Map(entries.map((entry) => [entry.date, entry]));
+    const values = new Map<string, DayValues>(
+      entries.map(({ date, succeeded, recovered, failed, other }) => [date, { succeeded, recovered, failed, other }]),
+    );
+    return { entries, byDay, values, days: entries.length > 0 ? entries.map((entry) => entry.date) : getLast14Days() };
+  }, [activity, runs]);
+}
 
-  const maxValue = Math.max(...activity.map(v => v.total), 1);
-  const hasData = activity.some(v => v.total > 0);
-  const hasRecovered = activity.some(v => v.recovered > 0);
-
-  if (!hasData) return <p className="text-xs text-muted-foreground">No runs yet</p>;
-
-  const legendItems = [
-    { color: runSegmentColors.succeeded, label: "Succeeded" },
-    ...(hasRecovered ? [{ color: runSegmentColors.recovered, label: "Recovered" }] : []),
-    { color: runSegmentColors.failed, label: "Failed" },
-    { color: runSegmentColors.other, label: "Other" },
-  ];
-
+/** What a day's runs came to, and why the failed ones failed, without the outcomes in `hidden`. */
+function RunDayDetail({ entry, hidden }: { entry: DashboardRunActivityDay; hidden: ReadonlySet<string> }) {
+  const outcomes = runSeries
+    .map((item) => ({ ...item, count: entry[item.key as "succeeded" | "recovered" | "failed" | "other"] }))
+    .filter((item) => item.count > 0 && !hidden.has(item.key));
+  const total = outcomes.reduce((sum, item) => sum + item.count, 0);
+  if (total === 0) return <p className="text-xs text-muted-foreground">No runs on this day</p>;
+  const reasons = hidden.has("failed") ? [] : Object.entries(entry.failedByErrorCode ?? {}).sort((a, b) => b[1] - a[1]);
   return (
-    <div>
-      <div className="flex items-end gap-(--sz-3px) h-20">
-        {days.map(day => {
-          const entry = grouped.get(day) ?? emptyRunDay(day);
-          const total = entry.total;
-          const heightPct = (total / maxValue) * 100;
-          return (
-            <div key={day} className="flex-1 h-full flex flex-col justify-end" title={runDayTooltip(entry)}>
-              {total > 0 ? (
-                <div className="flex flex-col-reverse gap-px overflow-hidden" style={{ height: `${heightPct}%`, minHeight: 2 }}>
-                  {entry.succeeded > 0 && <div style={{ flex: entry.succeeded, backgroundColor: runSegmentColors.succeeded }} />}
-                  {entry.recovered > 0 && <div style={{ flex: entry.recovered, backgroundColor: runSegmentColors.recovered }} />}
-                  {entry.failed > 0 && <div style={{ flex: entry.failed, backgroundColor: runSegmentColors.failed }} />}
-                  {entry.other > 0 && <div style={{ flex: entry.other, backgroundColor: runSegmentColors.other }} />}
-                </div>
-              ) : (
-                <div className="bg-muted/30 rounded-sm" style={{ height: 2 }} />
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <DateLabels days={days} />
-      <ChartLegend items={legendItems} />
+    <div className="space-y-3 text-xs">
+      <ul className="space-y-1.5">
+        {outcomes.map((item) => (
+          <li key={item.key} className="flex items-center gap-1.5">
+            <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />
+            <span className="text-muted-foreground">{item.label}</span>
+            <span className="ml-auto tabular-nums">{item.count.toLocaleString("en-US")}</span>
+            <span className="w-9 text-right tabular-nums text-muted-foreground">{`${Math.round((item.count / total) * 100)}%`}</span>
+          </li>
+        ))}
+      </ul>
+      {reasons.length > 0 ? (
+        <div className="space-y-1.5">
+          <h5 className="font-medium">Failure reasons</h5>
+          <ul className="space-y-1">
+            {reasons.map(([code, count]) => (
+              <li key={code} className="flex items-baseline gap-3">
+                <code className="min-w-0 break-words font-mono text-muted-foreground">{code}</code>
+                <span className="ml-auto tabular-nums">{count.toLocaleString("en-US")}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
     </div>
   );
 }
 
-const priorityColors: Record<string, string> = {
-  critical: "var(--status-task-icon-blocked)",
-  high: "var(--hex-f97316)",
-  medium: "var(--hex-eab308)",
-  low: "var(--hex-6b7280)",
-};
+export function RunActivityChart(props: RunChartProps) {
+  const { entries, byDay, values, days } = useRunDays(props);
+  if (!entries.some((entry) => entry.total > 0)) return <p className="text-xs text-muted-foreground">No runs yet</p>;
 
-const priorityOrder = ["critical", "high", "medium", "low"] as const;
+  const hasRecovered = entries.some((entry) => entry.recovered > 0);
+  return (
+    <DayChart
+      kind="count"
+      unit="runs"
+      days={days}
+      valuesByDay={values}
+      series={runSeries.filter((item) => item.key !== "recovered" || hasRecovered)}
+      renderDetail={(day, hidden) => <RunDayDetail hidden={hidden} entry={byDay.get(day) ?? emptyRunDay(day)} />}
+    />
+  );
+}
 
-export function PriorityChart({ issues }: { issues: { priority: string; createdAt: Date }[] }) {
-  const days = getLast14Days();
-  const grouped = new Map<string, Record<string, number>>();
-  for (const day of days) grouped.set(day, { critical: 0, high: 0, medium: 0, low: 0 });
-  for (const issue of issues) {
-    const day = new Date(issue.createdAt).toISOString().slice(0, 10);
-    const entry = grouped.get(day);
-    if (!entry) continue;
-    if (issue.priority in entry) entry[issue.priority]++;
+// Recovered runs ultimately succeeded, so they count toward the rate rather
+// than dragging it down as failures.
+function successRate(period: DayValues[]): number | null {
+  let succeeded = 0;
+  let total = 0;
+  for (const day of period) {
+    succeeded += (day.succeeded ?? 0) + (day.recovered ?? 0);
+    total += (day.succeeded ?? 0) + (day.recovered ?? 0) + (day.failed ?? 0) + (day.other ?? 0);
   }
+  return total > 0 ? succeeded / total : null;
+}
 
-  const maxValue = Math.max(...Array.from(grouped.values()).map(v => Object.values(v).reduce((a, b) => a + b, 0)), 1);
-  const hasData = Array.from(grouped.values()).some(v => Object.values(v).reduce((a, b) => a + b, 0) > 0);
+function successRateColor(rate: number) {
+  return rate >= 0.8 ? "var(--status-task-icon-done)" : rate >= 0.5 ? "var(--hex-eab308)" : "var(--status-task-icon-blocked)";
+}
 
-  if (!hasData) return <p className="text-xs text-muted-foreground">No tasks</p>;
+export function SuccessRateChart(props: RunChartProps) {
+  const { entries, byDay, values, days } = useRunDays(props);
+  if (!entries.some((entry) => entry.total > 0)) return <p className="text-xs text-muted-foreground">No runs yet</p>;
 
   return (
-    <div>
-      <div className="flex items-end gap-(--sz-3px) h-20">
-        {days.map(day => {
-          const entry = grouped.get(day)!;
-          const total = Object.values(entry).reduce((a, b) => a + b, 0);
-          const heightPct = (total / maxValue) * 100;
-          return (
-            <div key={day} className="flex-1 h-full flex flex-col justify-end" title={`${day}: ${total} issues`}>
-              {total > 0 ? (
-                <div className="flex flex-col-reverse gap-px overflow-hidden" style={{ height: `${heightPct}%`, minHeight: 2 }}>
-                  {priorityOrder.map(p => entry[p] > 0 ? (
-                    <div key={p} style={{ flex: entry[p], backgroundColor: priorityColors[p] }} />
-                  ) : null)}
-                </div>
-              ) : (
-                <div className="bg-muted/30 rounded-sm" style={{ height: 2 }} />
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <DateLabels days={days} />
-      <ChartLegend items={priorityOrder.map(p => ({ color: priorityColors[p], label: p.charAt(0).toUpperCase() + p.slice(1) }))} />
-    </div>
+    <DayChart
+      kind="rate"
+      unit="runs"
+      days={days}
+      valuesByDay={values}
+      series={runSeries}
+      rate={successRate}
+      rateColor={successRateColor}
+      renderDetail={(day, hidden) => <RunDayDetail hidden={hidden} entry={byDay.get(day) ?? emptyRunDay(day)} />}
+    />
   );
+}
+
+/* ---- Tasks ---- */
+
+interface ChartTask {
+  id: string;
+  title: string;
+  identifier?: string | null;
+  createdAt: Date;
+}
+
+/** Tasks created per day, split by `seriesOf`. */
+function TaskDayChart<T extends ChartTask>({ issues, series, seriesOf }: { issues: T[]; series: DaySeries[]; seriesOf: (issue: T) => string }) {
+  const { days, values, tasksByDay } = useMemo(() => {
+    const days = getLast14Days();
+    const tasksByDay = new Map<string, T[]>(days.map((day) => [day, []]));
+    const values = new Map<string, DayValues>(days.map((day) => [day, {}]));
+    for (const issue of issues) {
+      const day = dayKeyOf(issue.createdAt);
+      const counts = day ? values.get(day) : undefined;
+      if (!day || !counts) continue;
+      const key = seriesOf(issue);
+      counts[key] = (counts[key] ?? 0) + 1;
+      tasksByDay.get(day)!.push(issue);
+    }
+    return { days, values, tasksByDay };
+  }, [issues, seriesOf]);
+
+  const present = series.filter((item) => days.some((day) => (values.get(day)![item.key] ?? 0) > 0));
+  if (present.length === 0) return <p className="text-xs text-muted-foreground">No tasks</p>;
+
+  return (
+    <DayChart
+      kind="count"
+      unit="tasks"
+      days={days}
+      valuesByDay={values}
+      series={present}
+      renderDetail={(day, hidden) => {
+        const tasks = (tasksByDay.get(day) ?? []).filter((task) => !hidden.has(seriesOf(task)));
+        if (tasks.length === 0) return <p className="text-xs text-muted-foreground">No tasks on this day</p>;
+        return (
+          <ul className="space-y-0.5">
+            {tasks.map((task) => {
+              const item = series.find((candidate) => candidate.key === seriesOf(task));
+              return (
+                <li key={task.id}>
+                  <Link
+                    to={`/issues/${task.identifier ?? task.id}`}
+                    title={task.title}
+                    className="flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs text-inherit no-underline hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
+                  >
+                    <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: item?.color }} />
+                    <span className="sr-only">{item?.label}</span>
+                    {task.identifier ? <span className="shrink-0 font-mono text-muted-foreground">{task.identifier}</span> : null}
+                    <span className="truncate" data-no-translate="">{task.title}</span>
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        );
+      }}
+    />
+  );
+}
+
+const prioritySeries: DaySeries[] = [
+  { key: "critical", label: "Critical", color: "var(--status-task-icon-blocked)" },
+  { key: "high", label: "High", color: "var(--hex-f97316)" },
+  { key: "medium", label: "Medium", color: "var(--hex-eab308)" },
+  { key: "low", label: "Low", color: "var(--hex-6b7280)" },
+];
+
+const priorityOf = (issue: { priority: string }) => issue.priority;
+
+export function PriorityChart({ issues }: { issues: (ChartTask & { priority: string })[] }) {
+  return <TaskDayChart issues={issues} series={prioritySeries} seriesOf={priorityOf} />;
 }
 
 // DECISION-SHEET.md B5: chart status colors re-pointed at the canonical
@@ -247,83 +274,14 @@ const statusLabels: Record<string, string> = {
   backlog: "Backlog",
 };
 
-export function IssueStatusChart({ issues }: { issues: { status: string; createdAt: Date }[] }) {
-  const days = getLast14Days();
-  const allStatuses = new Set<string>();
-  const grouped = new Map<string, Record<string, number>>();
-  for (const day of days) grouped.set(day, {});
-  for (const issue of issues) {
-    const day = new Date(issue.createdAt).toISOString().slice(0, 10);
-    const entry = grouped.get(day);
-    if (!entry) continue;
-    entry[issue.status] = (entry[issue.status] ?? 0) + 1;
-    allStatuses.add(issue.status);
-  }
+const statusSeries: DaySeries[] = ["todo", "in_progress", "in_review", "done", "blocked", "cancelled", "backlog"].map((status) => ({
+  key: status,
+  label: statusLabels[status]!,
+  color: statusColors[status]!,
+}));
 
-  const statusOrder = ["todo", "in_progress", "in_review", "done", "blocked", "cancelled", "backlog"].filter(s => allStatuses.has(s));
-  const maxValue = Math.max(...Array.from(grouped.values()).map(v => Object.values(v).reduce((a, b) => a + b, 0)), 1);
-  const hasData = allStatuses.size > 0;
+const statusOf = (issue: { status: string }) => issue.status;
 
-  if (!hasData) return <p className="text-xs text-muted-foreground">No tasks</p>;
-
-  return (
-    <div>
-      <div className="flex items-end gap-(--sz-3px) h-20">
-        {days.map(day => {
-          const entry = grouped.get(day)!;
-          const total = Object.values(entry).reduce((a, b) => a + b, 0);
-          const heightPct = (total / maxValue) * 100;
-          return (
-            <div key={day} className="flex-1 h-full flex flex-col justify-end" title={`${day}: ${total} issues`}>
-              {total > 0 ? (
-                <div className="flex flex-col-reverse gap-px overflow-hidden" style={{ height: `${heightPct}%`, minHeight: 2 }}>
-                  {statusOrder.map(s => (entry[s] ?? 0) > 0 ? (
-                    <div key={s} style={{ flex: entry[s], backgroundColor: statusColors[s] ?? "var(--hex-6b7280)" }} />
-                  ) : null)}
-                </div>
-              ) : (
-                <div className="bg-muted/30 rounded-sm" style={{ height: 2 }} />
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <DateLabels days={days} />
-      <ChartLegend items={statusOrder.map(s => ({ color: statusColors[s] ?? "var(--hex-6b7280)", label: statusLabels[s] ?? s }))} />
-    </div>
-  );
-}
-
-export function SuccessRateChart(props: RunChartProps) {
-  const activity = resolveRunActivity(props);
-  const days = activity.length > 0 ? activity.map((day) => day.date) : getLast14Days();
-  const grouped = new Map(activity.map((day) => [day.date, day]));
-
-  const hasData = activity.some(v => v.total > 0);
-  if (!hasData) return <p className="text-xs text-muted-foreground">No runs yet</p>;
-
-  return (
-    <div>
-      <div className="flex items-end gap-(--sz-3px) h-20">
-        {days.map(day => {
-          const entry = grouped.get(day) ?? emptyRunDay(day);
-          // Recovered runs ultimately succeeded, so they count toward the rate
-          // rather than dragging it down as failures.
-          const effectiveSucceeded = entry.succeeded + entry.recovered;
-          const rate = entry.total > 0 ? effectiveSucceeded / entry.total : 0;
-          const color = entry.total === 0 ? undefined : rate >= 0.8 ? "var(--status-task-icon-done)" : rate >= 0.5 ? "var(--hex-eab308)" : "var(--status-task-icon-blocked)";
-          return (
-            <div key={day} className="flex-1 h-full flex flex-col justify-end" title={`${day}: ${entry.total > 0 ? Math.round(rate * 100) : 0}% (${effectiveSucceeded}/${entry.total})`}>
-              {entry.total > 0 ? (
-                <div style={{ height: `${rate * 100}%`, minHeight: 2, backgroundColor: color }} />
-              ) : (
-                <div className="bg-muted/30 rounded-sm" style={{ height: 2 }} />
-              )}
-            </div>
-          );
-        })}
-      </div>
-      <DateLabels days={days} />
-    </div>
-  );
+export function IssueStatusChart({ issues }: { issues: (ChartTask & { status: string })[] }) {
+  return <TaskDayChart issues={issues} series={statusSeries} seriesOf={statusOf} />;
 }
