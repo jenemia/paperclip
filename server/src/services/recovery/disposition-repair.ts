@@ -143,17 +143,13 @@ export function resolveDispositionRepairDurableWaitingState(
 
 /** A run held with unverified ownership is the stall a recovery action reports,
  * never a new path. Neither is the wake that run claimed, nor a wake deferred
- * behind the execution lock it still holds. */
+ * behind the execution lock it still holds. Reads the `held_runs` CTE. */
 const wakeIsNotStalledBehindHeldRun = sql`not exists (
-  select 1 from ${heartbeatRuns}
-  where ${heartbeatRuns.companyId} = ${agentWakeupRequests.companyId}
-    and (${heartbeatRuns.id} = ${agentWakeupRequests.runId}
-      or (${agentWakeupRequests.status} = 'deferred_issue_execution' and ${heartbeatRuns.id} = (
-        select ${issues.executionRunId} from ${issues}
-        where ${issues.companyId} = ${agentWakeupRequests.companyId}
-          and ${issues.id}::text = coalesce(${agentWakeupRequests.payload} ->> 'issueId', ${agentWakeupRequests.payload} ->> 'taskId')
-      )))
-    and not ${nativeRunnerOwnershipNotHeldCondition()}
+  select 1 from held_runs held
+  where held.company_id = ${agentWakeupRequests.companyId}
+    and (held.run_id = ${agentWakeupRequests.runId}
+      or (${agentWakeupRequests.status} = 'deferred_issue_execution'
+        and held.locked_issue_id = coalesce(${agentWakeupRequests.payload} ->> 'issueId', ${agentWakeupRequests.payload} ->> 'taskId')))
 )`;
 
 export async function readActiveRecoveryReadinessBatch(
@@ -174,6 +170,14 @@ export async function readActiveRecoveryReadinessBatch(
       ${sql.param(companyIds)}::uuid[],
       ${sql.param(issueIds)}::uuid[]
     ) as t(action_id, company_id, issue_id)
+  ),
+  held_runs as materialized (
+    select ${heartbeatRuns.id} as run_id, ${heartbeatRuns.companyId} as company_id, ${issues.id}::text as locked_issue_id
+    from ${heartbeatRuns}
+    left join ${issues} on ${issues.companyId} = ${heartbeatRuns.companyId} and ${issues.executionRunId} = ${heartbeatRuns.id}
+    where ${heartbeatRuns.companyId} in (select distinct company_id from targets)
+      and ${heartbeatRuns.status} = 'running'
+      and not ${nativeRunnerOwnershipNotHeldCondition()}
   ),
   null_issue_active_wakes as materialized (
     select

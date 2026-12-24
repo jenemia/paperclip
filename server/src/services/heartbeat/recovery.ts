@@ -108,6 +108,7 @@ import { parseObject } from "../../adapters/utils.js";
 import {
   isNativeRunnerOwnershipHeld,
   NATIVE_OWNERSHIP_UNVERIFIED_ERROR_CODE,
+  type ProvenStoppedNativeProcess,
 } from "../native-runtime/native-runner-ownership.js";
 import { performance } from "node:perf_hooks";
 import { buildProcessLossDiagnostic } from "../process-loss-diagnostics.js";
@@ -197,7 +198,7 @@ export interface HeartbeatRecoveryDependencies extends Pick<HeartbeatRetryDepend
   }) => Promise<void>;
   setRunStatus: (runId: string, status: string, patch?: Partial<typeof heartbeatRuns.$inferInsert>) => Promise<HeartbeatRun | null>;
   setRunStatusFromLive: (runId: string, status: string, fromStatuses: string[], patch?: Partial<typeof heartbeatRuns.$inferInsert>,
-    failureReport?: undefined, cancellationCondition?: SQL, options?: { onlyWhileNativeLeaseLapsed?: true }) => Promise<{
+    failureReport?: undefined, cancellationCondition?: SQL, options?: { onlyWhileNativeLeaseLapsed?: true; provenStoppedProcess?: ProvenStoppedNativeProcess }) => Promise<{
     updated: boolean;
     run: HeartbeatRun | null;
   }>;
@@ -3016,9 +3017,11 @@ export function createHeartbeatRecovery(db: Db, dependencies: HeartbeatRecoveryD
             return result;
           })(),
         },
-        ...(ownershipHeld ? [undefined, undefined, { provenStoppedProcess: {
+        undefined,
+        undefined,
+        ownershipHeld ? { provenStoppedProcess: {
           processPid: run.processPid, processGroupId: run.processGroupId, processStartedAt: run.processStartedAt,
-        } }] as const : []),
+        } } : undefined,
       );
       if (!failureWrite.updated || !failureWrite.run) continue;
       // Counted by the release that removes the pre-#19871 fallback. It never

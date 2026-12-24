@@ -3225,8 +3225,13 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
     expect(mockTerminateLocalService).not.toHaveBeenCalled();
   });
 
-  it("fails a held run whose recorded process is proven gone and releases its task", async () => {
-    const { runId, issueId, wakeupRequestId } = await seedHeldNativeRun(await exitedProcess());
+  it.each(["open", "already_closed"] as const)(
+    "fails a held run whose recorded process is proven gone and releases its task: card %s", async card => {
+    const { agentId, runId, issueId, wakeupRequestId, readAction } = await seedHeldNativeRun(await exitedProcess());
+    // Runs stranded before this fix lost their card 30 seconds after the hold.
+    if (card === "already_closed") await db.update(issueRecoveryActions).set({ status: "resolved", outcome: "restored",
+      resolutionNote: "new_source_execution_path", resolvedAt: new Date() })
+      .where(eq(issueRecoveryActions.id, (await readAction()).id));
     const heartbeat = heartbeatService(db);
     expect(await heartbeat.reapOrphanedRuns()).toEqual({ reaped: 1, runIds: [runId] });
     expect(await heartbeat.getRun(runId)).toMatchObject({ status: "failed", errorCode: "process_lost",
@@ -3237,6 +3242,13 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
       .toMatchObject([{ status: "failed" }]);
     expect(mockTerminateLocalService).not.toHaveBeenCalled();
     expect(await heartbeat.reapOrphanedRuns()).toEqual({ reaped: 0, runIds: [] });
+    await heartbeat.reconcileStrandedAssignedIssues();
+    // The task now shows a person what happened. Nothing repeats the lost work.
+    expect(await db.select().from(issues).where(eq(issues.id, issueId))).toMatchObject([{ status: "blocked" }]);
+    const open = await db.select().from(issueRecoveryActions).where(and(
+      eq(issueRecoveryActions.sourceIssueId, issueId), eq(issueRecoveryActions.status, "active")));
+    expect(open).toMatchObject([{ ownerType: "board" }]);
+    expect(await selectRecoveryRunsByAgent(agentId)).toHaveLength(1);
   });
 
   it.each(["no_identity", "other_host", "new_launch", "remote_lease", "live_controller_lease", "resumable"] as const)(
