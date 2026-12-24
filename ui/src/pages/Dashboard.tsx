@@ -40,6 +40,9 @@ import { Bot, CircleDot, DollarSign, Gauge, ShieldCheck, LayoutDashboard, PauseC
 import { ActiveAgentsPanel } from "../components/ActiveAgentsPanel";
 import { usePageContentReady } from "../hooks/usePageContentReady";
 import { ChartCard, RunActivityChart, PriorityChart, IssueStatusChart, SuccessRateChart } from "../components/ActivityCharts";
+import { ChartRangeGroup } from "../components/DayChart";
+import { Sparkline } from "../components/Sparkline";
+import { dayKeyOf, getLast14Days, todayKey } from "../lib/day-chart";
 import { PageSkeleton } from "../components/PageSkeleton";
 import { QueryErrorState, useQueryView } from "../components/QueryView";
 import { Card } from "@/components/ui/card";
@@ -348,6 +351,20 @@ export function Dashboard() {
     queryFn: ({ signal }) => issuesApi.listCompact(selectedCompanyId!, { projection: "index" }, { signal }),
     enabled: !!selectedCompanyId,
   });
+  // Trends end yesterday: today is not over, so its count would always look like a drop.
+  const newTaskTrend = useMemo(() => {
+    const days = getLast14Days().filter((day) => day < todayKey()).slice(-7);
+    const counts = new Map(days.map((day) => [day, 0]));
+    for (const issue of issues ?? []) {
+      const day = dayKeyOf(issue.createdAt);
+      if (day && counts.has(day)) counts.set(day, counts.get(day)! + 1);
+    }
+    return [...counts.values()];
+  }, [issues]);
+  const runTrend = useMemo(
+    () => (data?.runActivity ?? []).filter((day) => day.date < todayKey()).slice(-7).map((day) => day.total),
+    [data?.runActivity],
+  );
   const [followerLiveRunsWaitElapsed, setFollowerLiveRunsWaitElapsed] = useState(false);
   useEffect(() => {
     setFollowerLiveRunsWaitElapsed(false);
@@ -655,6 +672,7 @@ export function Dashboard() {
                   {data.agents.error} errors
                 </span>
               }
+              trend={<Sparkline values={runTrend} caption="Runs per day, last 7 full days" />}
             />
             <MetricCard
               appearance={designSandbox ? "card" : "plain"}
@@ -668,6 +686,7 @@ export function Dashboard() {
                   {data.tasks.blocked} blocked
                 </span>
               }
+              trend={<Sparkline values={newTaskTrend} caption="New tasks per day, last 7 full days" />}
             />
             <MetricCard
               appearance={designSandbox ? "card" : "plain"}
@@ -743,23 +762,25 @@ export function Dashboard() {
             </section>
           ) : null}
 
-          <div className={cn("grid grid-cols-1 gap-4 sm:grid-cols-2", SHOW_TASK_PRIORITY_UI ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
-            <ChartCard title="Run Activity" subtitle="Last 14 days">
-              <RunActivityChart activity={data.runActivity} />
-            </ChartCard>
-            {/* PAP-411: "Tasks by Priority" chart hidden behind SHOW_TASK_PRIORITY_UI. */}
-            {SHOW_TASK_PRIORITY_UI && (
-              <ChartCard title="Tasks by Priority" subtitle="Last 14 days">
-                <PriorityChart issues={issues ?? []} />
+          <ChartRangeGroup>
+            <div className={cn("grid grid-cols-1 gap-4 sm:grid-cols-2", SHOW_TASK_PRIORITY_UI ? "lg:grid-cols-4" : "lg:grid-cols-3")}>
+              <ChartCard title="Run Activity" subtitle="Last 14 days">
+                <RunActivityChart activity={data.runActivity} />
               </ChartCard>
-            )}
-            <ChartCard title="Tasks by Status" subtitle="Last 14 days">
-              <IssueStatusChart issues={issues ?? []} />
-            </ChartCard>
-            <ChartCard title="Success Rate" subtitle="Last 14 days">
-              <SuccessRateChart activity={data.runActivity} />
-            </ChartCard>
-          </div>
+              {/* PAP-411: "Tasks by Priority" chart hidden behind SHOW_TASK_PRIORITY_UI. */}
+              {SHOW_TASK_PRIORITY_UI && (
+                <ChartCard title="Tasks by Priority" subtitle="Last 14 days">
+                  <PriorityChart issues={issues ?? []} />
+                </ChartCard>
+              )}
+              <ChartCard title="Tasks by Status" subtitle="Last 14 days">
+                <IssueStatusChart issues={issues ?? []} />
+              </ChartCard>
+              <ChartCard title="Success Rate" subtitle="Last 14 days">
+                <SuccessRateChart activity={data.runActivity} />
+              </ChartCard>
+            </div>
+          </ChartRangeGroup>
 
           <PluginSlotOutlet
             slotTypes={["dashboardWidget"]}

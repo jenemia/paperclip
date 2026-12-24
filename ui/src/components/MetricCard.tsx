@@ -9,13 +9,15 @@ interface MetricCardProps {
   value: string | number;
   label: string;
   description?: ReactNode;
+  /** A small trend under the number, such as a Sparkline. */
+  trend?: ReactNode;
   to?: string;
   onClick?: () => void;
   /** Use the shared bordered Card surface instead of an unframed metric. */
   appearance?: "plain" | "card";
 }
 
-export function MetricCard({ icon: Icon, value, label, description, to, onClick, appearance = "plain" }: MetricCardProps) {
+export function MetricCard({ icon: Icon, value, label, description, trend, to, onClick, appearance = "plain" }: MetricCardProps) {
   const isClickable = !!(to || onClick);
 
   const content = (
@@ -30,6 +32,7 @@ export function MetricCard({ icon: Icon, value, label, description, to, onClick,
         {description && (
           <div className={uiStyle("text-xs text-muted-foreground/70 mt-1.5 hidden sm:block", "text-xs text-muted-foreground mt-1.5 hidden sm:block")}>{description}</div>
         )}
+        {trend}
       </div>
       <Icon className="h-4 w-4 text-muted-foreground/50 shrink-0 mt-1.5" />
     </div>

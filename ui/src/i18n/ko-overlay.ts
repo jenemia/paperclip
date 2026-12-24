@@ -68,6 +68,11 @@ const PATTERNS: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
   [/^(\d[\d,]*) files?$/, (m) => `파일 ${m[1]}개`],
   [/^(\d[\d,]*) runs?$/, (m) => `실행 ${m[1]}회`],
   [/^(\d[\d,]*) issues?$/, (m) => `이슈 ${m[1]}개`],
+  // Daily charts: a day's total, and the period a change is compared with.
+  [/^(\d+\/\d+): (\d[\d,]*) runs?$/, (m) => `${m[1]}: 실행 ${m[2]}회`],
+  [/^(\d+\/\d+): (\d[\d,]*) tasks?$/, (m) => `${m[1]}: 작업 ${m[2]}개`],
+  [/^vs (\d+\/\d+(?:–\d+\/\d+)?)$/, (m) => `${m[1]} 대비`],
+  [/^([\d.]+) pp$/, (m) => `${m[1]}%p`],
   // Blocked tasks whose blockers are progressing read as waiting, not stuck.
   [/^Waiting · ([A-Z][A-Z0-9]*-\d+)$/, (m) => `대기 중 · ${m[1]}`],
   [/^Waiting · ([A-Z][A-Z0-9]*-\d+) \+(\d+)$/, (m) => `대기 중 · ${m[1]} 외 ${m[2]}건`],
