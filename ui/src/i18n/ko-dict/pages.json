@@ -2246,6 +2246,7 @@
   "Hide the local environment and run all agents in the platform-managed environment.": "로컬 환경을 숨기고 모든 에이전트를 플랫폼 관리 환경에서 실행하세요.",
   "Hide the username segment in home-directory paths and similar operator-visible log output. Standalone username mentions outside of paths are not yet masked in the live transcript view. This is off by default.": "홈 디렉터리 경로와 유사한 운영자 표시 로그 출력에서 사용자 이름 부분을 숨기세요. 경로 밖의 독립적인 사용자 이름 언급은 라이브 트랜스크립트 보기에서 아직 가려지지 않습니다. 기본값은 꺼짐입니다.",
   "Hide this task": "이 작업 숨기기",
+  "Change status": "상태 변경",
   "Hide value": "값 숨기기",
   "Hierarchy in thread": "스레드 내 계층",
   "Hierarchy visibly distinct from user (right-aligned) and agent (left-aligned) bubbles": "사용자(오른쪽 정렬)와 에이전트(왼쪽 정렬) 말풍선이 시각적으로 구별되는 계층",
