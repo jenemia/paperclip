@@ -1,3 +1,4 @@
+import { FinishedParentArchiveButton } from "../components/FinishedParentArchiveButton";
 import { bindTaskViewport } from "@/hooks/task-viewport";
 import { uiRefresh, uiStyle } from "@/lib/ui-refresh";
 import { createUuid } from "@/lib/uuid";
@@ -8509,6 +8510,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
               </span>
             ) : null}
           </div>
+          <FinishedParentArchiveButton issue={issue} userId={currentUserId} />
         </div>
       ) : null}
 
@@ -8536,6 +8538,9 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
           </span>
         ) : null}
         {!streamlinedTaskDetailEnabled ? issueStatusControl : null}
+        {!streamlinedTaskDetailEnabled ? (
+          <FinishedParentArchiveButton issue={issue} userId={currentUserId} />
+        ) : null}
         {/* PAP-411: priority UI hidden behind SHOW_TASK_PRIORITY_UI. */}
         {SHOW_TASK_PRIORITY_UI && (
           <PriorityIcon

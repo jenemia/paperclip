@@ -1047,6 +1047,8 @@ export interface Issue {
   liveDescendantCount?: number;
   /** Descendants whose run started; excludes runs still waiting for an agent slot. */
   runningDescendantCount?: number;
+  /** Present only when the list was asked for `includeSubtreeSummary`. */
+  subtreeSummary?: IssueSubtreeSummary;
   relatedWork?: IssueRelatedWorkSummary;
   referencedIssueIdentifiers?: string[];
   planDocument?: IssueDocument | null;
@@ -1074,6 +1076,18 @@ export interface Issue {
 }
 
 export type IssueInboxArchiveFilter = "include" | "archived";
+
+/** Facts about a task's whole tree that a partial task list cannot work out itself. */
+export interface IssueSubtreeSummary {
+  /** Visible sub-tasks at every depth. */
+  descendantCount: number;
+  /** Those not yet done or cancelled. */
+  openDescendantCount: number;
+  /** The viewer chose to archive this finished parent. Completing it does not count. */
+  archivedForMe: boolean;
+  /** This task or one of its ancestors is a finished parent the viewer archived. */
+  inArchivedTreeForMe: boolean;
+}
 
 export type CompactIssue = Pick<
   Issue,
@@ -1128,6 +1142,8 @@ export type CompactIssue = Pick<
   liveDescendantCount?: number;
   /** Descendants whose run started; excludes runs still waiting for an agent slot. */
   runningDescendantCount?: number;
+  /** Present only when the list was asked for `includeSubtreeSummary`. */
+  subtreeSummary?: IssueSubtreeSummary;
   myLastTouchAt?: Date | null;
   lastExternalCommentAt?: Date | null;
   lastActivityAt?: Date | null;

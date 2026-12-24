@@ -37,7 +37,7 @@ import { buildProjectWorkspaceSummaries } from "../lib/project-workspaces-tab";
 import { collectLiveIssueIds } from "../lib/liveIssueIds";
 import { projectRouteRef } from "../lib/utils";
 import { createProjectResponseOrder, syncProjectRouteAfterRename } from "./project-detail/project-route";
-import { PROJECT_ISSUES_STALE_TIME_MS, projectIssuesQueryOptions, projectWorkspaceIssuesQueryOptions } from "./project-detail/project-issues-query";
+import { PROJECT_ISSUES_ROW_FILTERS, PROJECT_ISSUES_STALE_TIME_MS, projectIssuesQueryOptions, projectWorkspaceIssuesQueryOptions } from "./project-detail/project-issues-query";
 import { PROJECT_ICONS } from "../lib/project-icons";
 import { usePublishSharedQueryData, useSharedPollingQuery } from "../hooks/useSharedPolling";
 import { Button } from "@/components/ui/button";
@@ -55,6 +55,8 @@ import {
   useResourceMemberships,
 } from "../hooks/useResourceMemberships";
 import { useUpdateIssueMutation } from "../hooks/useUpdateIssueMutation";
+import { useFinishedParentArchiveAction } from "../hooks/useFinishedParentArchiveAction";
+import { authApi } from "../api/auth";
 import { companyProjectsQuery } from "@/lib/company-projects-query";
 
 /* ── Top-level tab types ── */
@@ -258,10 +260,12 @@ function ProjectIssuesList({ projectId, companyId, issuesQuery }: { projectId: s
   const issuesView = useQueryView(issuesQuery);
   const liveIssueIds = useMemo(() => collectLiveIssueIds(liveRuns, issues), [issues, liveRuns]);
   const updateIssue = useUpdateIssueMutation({ companyId, invalidateKeys: [queryKeys.issues.listByProject(companyId, projectId), queryKeys.issues.list(companyId)] });
+  const { data: session } = useQuery({ queryKey: queryKeys.auth.session, queryFn: () => authApi.getSession() });
+  const getArchiveAction = useFinishedParentArchiveAction(companyId, session?.user?.id ?? session?.session?.userId ?? null);
   const viewStateKey = "paperclip:project-issues-view";
   const { searchWithinLoadedIssues, onSearchChange, onClickCapture } = useProjectBoardSearchScope(viewStateKey, companyId, issues);
   if (issuesView.kind === "error") return <QueryErrorState error={issuesView.error} action="load project tasks" onRetry={issuesView.retry} retrying={issuesView.isFetching} />;
-  return <div onClickCapture={onClickCapture}><IssuesList issues={issues ?? []} isLoading={issuesView.kind === "loading" || issuesView.kind === "reconnecting"} agents={agents} projects={projects} liveIssueIds={liveIssueIds} projectId={projectId} searchWithinLoadedIssues={searchWithinLoadedIssues} onSearchChange={onSearchChange} enableAgentCreatedVisibilityFilter toolbarPresentation="collection" viewStateKey={viewStateKey} onUpdateIssue={(id, data) => updateIssue.mutate({ id, data })} /></div>;
+  return <div onClickCapture={onClickCapture}><IssuesList issues={issues ?? []} isLoading={issuesView.kind === "loading" || issuesView.kind === "reconnecting"} agents={agents} projects={projects} liveIssueIds={liveIssueIds} projectId={projectId} searchWithinLoadedIssues={searchWithinLoadedIssues} onSearchChange={onSearchChange} searchFilters={PROJECT_ISSUES_ROW_FILTERS} getArchiveAction={getArchiveAction} enableAgentCreatedVisibilityFilter toolbarPresentation="collection" viewStateKey={viewStateKey} onUpdateIssue={(id, data) => updateIssue.mutate({ id, data })} /></div>;
 }
 
 function ProjectPluginOperationsList({ projectId, companyId, pluginKey, issuesQuery }: { projectId: string; companyId: string; pluginKey: string; issuesQuery: UseQueryResult<Issue[]> }) {
@@ -366,7 +370,7 @@ export function ProjectDetail() {
   const projectIssuesQuery = useQuery({
     ...projectIssuesQueryOptions(resolvedCompanyId, resolvedProjectId, showAgentCreatedTasks),
     queryFn: async ({ signal }) => {
-      const issues = await issuesApi.listAll(resolvedCompanyId!, { projectId: resolvedProjectId!, includeRoutineExecutions: true, includeAgentCreatedTasks: showAgentCreatedTasks }, { signal });
+      const issues = await issuesApi.listAll(resolvedCompanyId!, { projectId: resolvedProjectId!, includeRoutineExecutions: true, includeAgentCreatedTasks: showAgentCreatedTasks, ...PROJECT_ISSUES_ROW_FILTERS }, { signal });
       if (showAgentCreatedTasks) queryClient.setQueryData(projectWorkspaceIssuesQueryOptions(resolvedCompanyId, resolvedProjectId).queryKey, issues, { updatedAt: Date.now() });
       return issues;
     },

@@ -104,6 +104,8 @@ export interface IssueRowProps {
 export type IssueRowArchiveAction = {
   archived: boolean;
   disabled?: boolean;
+  /** Keep the button visible without hover. */
+  alwaysVisible?: boolean;
   onClick: () => void;
 };
 
@@ -113,12 +115,14 @@ export function InboxArchiveButton({
   compact = false,
   archived = false,
   iconOnly = false,
+  alwaysVisible = false,
 }: {
   onArchive: () => void;
   disabled?: boolean;
   compact?: boolean;
   archived?: boolean;
   iconOnly?: boolean;
+  alwaysVisible?: boolean;
 }) {
   const label = archived ? "Restore from archive" : "Archive";
   const Icon = archived ? ArchiveRestore : Archive;
@@ -141,7 +145,7 @@ export function InboxArchiveButton({
       disabled={disabled}
       className={cn(
         "inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md text-xs font-medium text-muted-foreground transition-opacity hover:bg-accent hover:text-foreground group-hover:opacity-100 focus-visible:opacity-100 disabled:pointer-events-none disabled:opacity-30",
-        iconOnly ? "size-7 sm:pointer-fine:opacity-0" : compact ? "h-5 px-2 py-0 opacity-0" : "px-2 py-1 opacity-0",
+        iconOnly ? cn("size-7", !alwaysVisible && "sm:pointer-fine:opacity-0") : compact ? "h-5 px-2 py-0 opacity-0" : "px-2 py-1 opacity-0",
       )}
       aria-label={label}
       title={iconOnly ? label : undefined}
@@ -265,6 +269,7 @@ export function IssueRow({
       iconOnly
       archived={archiveAction.archived}
       disabled={archiveAction.disabled}
+      alwaysVisible={archiveAction.alwaysVisible}
       onArchive={archiveAction.onClick}
     />
   ) : null;

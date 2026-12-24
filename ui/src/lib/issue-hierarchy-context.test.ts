@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { Issue } from "@paperclipai/shared";
 import { includeIssueHierarchyContext, loadIssueHierarchyAncestors, loadIssueHierarchyChildren } from "./issue-hierarchy-context";
 
@@ -337,4 +337,17 @@ describe("bounded hierarchy reads", () => {
 
     expect(calls).toBe(3);
   });
+});
+
+it("loads one marker child for a nested parent that starts folded", async () => {
+  const row = (id: string, parentId: string | null) => ({ id, parentId, companyId: "company-1" }) as Issue;
+  const readChildren = vi.fn(async (parentIds: string[], _limit: number, offset: number) => {
+    if (offset > 0) return [];
+    return parentIds.flatMap((id) => id === "root" ? [row("finished", "root")] : id === "finished" ? [row("marker", "finished")] : []);
+  });
+  await loadIssueHierarchyChildren("company-1", [row("root", null)], [], 100, readChildren, {
+    isCollapsed: (issue) => issue.id === "finished",
+  });
+  expect(readChildren.mock.calls.filter(([ids]) => ids.includes("finished"))).toEqual([[["finished"], 1, 0, true, undefined]]);
+  expect(readChildren.mock.calls.some(([ids]) => ids.includes("marker"))).toBe(false);
 });

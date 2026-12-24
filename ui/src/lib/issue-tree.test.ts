@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Issue } from "@paperclipai/shared";
-import { buildIssueTree, countDescendants, filterIssueDescendants } from "./issue-tree";
+import { buildIssueTree, countDescendants, filterIssueDescendants, isFinishedParent, isParentCollapsed, setParentCollapsed } from "./issue-tree";
 
 function makeIssue(id: string, parentId: string | null = null): Issue {
   return {
@@ -159,5 +159,38 @@ describe("filterIssueDescendants", () => {
       child,
       grandchild,
     ]).map((issue) => issue.id)).toEqual(["child", "grandchild"]);
+  });
+});
+
+describe("finished parents", () => {
+  const parent = (status: string, descendantCount: number, openDescendantCount: number) => ({
+    id: "parent", status, subtreeSummary: { descendantCount, openDescendantCount, archivedForMe: false, inArchivedTreeForMe: false },
+  }) as Issue;
+  const untouched = { collapsedParents: [], expandedParents: [] };
+
+  it("needs a closed parent, at least one sub-task and no open sub-task", () => {
+    expect(isFinishedParent(parent("done", 2, 0))).toBe(true);
+    expect(isFinishedParent(parent("cancelled", 1, 0))).toBe(true);
+    expect(isFinishedParent(parent("done", 2, 1))).toBe(false);
+    expect(isFinishedParent(parent("in_review", 2, 0))).toBe(false);
+    expect(isFinishedParent(parent("done", 0, 0))).toBe(false);
+    expect(isFinishedParent({ status: "done" } as Issue)).toBe(false);
+  });
+
+  it("starts folded, remembers being opened, and folds again", () => {
+    const finished = parent("done", 1, 0);
+    expect(isParentCollapsed(finished, untouched)).toBe(true);
+    const opened = setParentCollapsed(finished, false, { collapsedParents: ["parent"], expandedParents: [] });
+    expect(opened).toEqual({ collapsedParents: [], expandedParents: ["parent"] });
+    expect(isParentCollapsed(finished, opened)).toBe(false);
+    expect(isParentCollapsed(finished, setParentCollapsed(finished, true, opened))).toBe(true);
+  });
+
+  it("keeps other parents open until a person folds them", () => {
+    const open = parent("todo", 1, 1);
+    expect(isParentCollapsed(open, untouched)).toBe(false);
+    const folded = setParentCollapsed(open, true, untouched);
+    expect(folded).toEqual({ collapsedParents: ["parent"], expandedParents: [] });
+    expect(isParentCollapsed(open, setParentCollapsed(open, false, folded))).toBe(false);
   });
 });

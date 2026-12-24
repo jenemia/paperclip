@@ -229,6 +229,7 @@ export type IssueListFilters = {
   includeBlockedBy?: boolean;
   includeBlockedInboxAttention?: boolean;
   includeLiveDescendantSummary?: boolean;
+  includeSubtreeSummary?: boolean;
   hasPlanDocument?: boolean;
   q?: string;
   limit?: number;
@@ -284,6 +285,7 @@ function issueListSearchParams(filters?: IssueListFilters) {
     params.set("includeBlockedInboxAttention", "true");
   if (filters?.includeLiveDescendantSummary)
     params.set("includeLiveDescendantSummary", "true");
+  if (filters?.includeSubtreeSummary) params.set("includeSubtreeSummary", "true");
   if (filters?.hasPlanDocument !== undefined) {
     params.set("hasPlanDocument", filters.hasPlanDocument ? "true" : "false");
   }

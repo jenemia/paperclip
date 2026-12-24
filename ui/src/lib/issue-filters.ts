@@ -61,6 +61,8 @@ export type IssueFilterState = {
   externalObjectStatuses: string[];
   showAgentCreatedTasks: boolean;
   routineTasksOnly?: boolean;
+  /** Project lists only: include finished parents the viewer archived, with their sub-tasks. */
+  showArchivedTasks?: boolean;
   /**
    * Keep tasks whose row time ("Updated X ago") is inside this window. `custom`
    * uses `updatedFrom` and `updatedTo`, local calendar days in `YYYY-MM-DD`.
@@ -84,6 +86,7 @@ export const defaultIssueFilterState: IssueFilterState = {
   externalObjectStatuses: [],
   showAgentCreatedTasks: false,
   routineTasksOnly: false,
+  showArchivedTasks: false,
   updatedWithin: null,
   updatedFrom: null,
   updatedTo: null,
@@ -290,6 +293,7 @@ export function normalizeIssueFilterState(value: unknown): IssueFilterState {
     externalObjectStatuses: normalizeIssueFilterValueArray(candidate.externalObjectStatuses),
     showAgentCreatedTasks: candidate.showAgentCreatedTasks === true,
     routineTasksOnly: candidate.routineTasksOnly === true,
+    showArchivedTasks: candidate.showArchivedTasks === true,
     updatedWithin: typeof candidate.updatedWithin === "string" && ISSUE_UPDATED_WITHIN_VALUES.has(candidate.updatedWithin)
       ? candidate.updatedWithin as IssueUpdatedWithin
       : null,
@@ -497,6 +501,7 @@ export function countActiveIssueFilters(
   if (state.workspaces.length > 0) count += 1;
   if (state.liveOnly) count += 1;
   if (state.routineTasksOnly) count += 1;
+  if (state.showArchivedTasks) count += 1;
   if (state.externalObjectStatuses.length > 0) count += 1;
   if (state.updatedWithin) count += 1;
   if (enableAgentCreatedVisibilityFilter && state.showAgentCreatedTasks) count += 1;

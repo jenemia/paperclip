@@ -3278,6 +3278,9 @@ function toCompactIssue(
     ...(issue.runningDescendantCount !== undefined
       ? { runningDescendantCount: issue.runningDescendantCount }
       : {}),
+    ...(issue.subtreeSummary !== undefined
+      ? { subtreeSummary: issue.subtreeSummary }
+      : {}),
     ...(issue.myLastTouchAt !== undefined
       ? { myLastTouchAt: issue.myLastTouchAt }
       : {}),
@@ -9885,6 +9888,11 @@ export function issueRoutes(
     const includeLiveDescendantSummary = parseOptionalBooleanQuery(
       req.query.includeLiveDescendantSummary,
     );
+    const includeSubtreeSummary = parseOptionalBooleanQuery(req.query.includeSubtreeSummary);
+    if (includeSubtreeSummary === null || (includeSubtreeSummary && attention)) {
+      res.status(400).json({ error: "includeSubtreeSummary must be true or false and cannot be used with attention" });
+      return;
+    }
     const assigneeAgentFilterRaw = req.query.assigneeAgentId;
     let assigneeAgentId: string | null | undefined;
     const rawUpdatedSince = req.query.updatedSince as string | undefined;
@@ -10106,6 +10114,9 @@ export function issueRoutes(
       includeAgentCreatedTasks,
       creationVisibilityUserId: includeParticipatedTasks === true && req.actor.type === "board" ? req.actor.userId : undefined,
       includeLiveDescendantSummary: includeLiveDescendantSummary === true,
+      subtreeSummary: includeSubtreeSummary
+        ? { userId: req.actor.type === "board" ? req.actor.userId ?? null : null }
+        : undefined,
       hasPlanDocument,
       q: req.query.q as string | undefined,
       limit,
@@ -10134,7 +10145,7 @@ export function issueRoutes(
       requestKey,
       // The new collection projections must reflect read/archive/undo mutations
       // immediately. Keep in-flight coalescing and ETags, without a stale TTL body.
-      allowTtlCache: view === "compact" && !inboxArchive,
+      allowTtlCache: view === "compact" && !inboxArchive && !includeSubtreeSummary,
       diagnostics: opts.issueListDiagnostics,
       compute: async () => {
         return prepareIssueListForActor(req, companyId, listFilters, view, {

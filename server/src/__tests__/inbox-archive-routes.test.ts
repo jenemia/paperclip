@@ -234,6 +234,73 @@ describeEmbeddedPostgres("inbox archive routes", () => {
     await request(appFor(agentActor(seeded))).get(path).query({ view: "index", inboxArchive: "archived" }).expect(403);
   });
 
+  it("reports finished trees and the viewer's own archive of them", async () => {
+    const seeded = await seed();
+    const boardApp = (userId: string) => appFor({
+      type: "board",
+      source: "session",
+      userId,
+      companyIds: [seeded.companyId],
+      memberships: [{ companyId: seeded.companyId, membershipRole: "operator", status: "active" }],
+      isInstanceAdmin: false,
+    });
+    const owner = boardApp(seeded.responsibleUserId);
+    const peer = boardApp(seeded.targetUserId);
+    const childId = randomUUID();
+    const grandchildId = randomUUID();
+    // The grandchild is agent-created, so a person's default list never contains it.
+    await db.insert(issues).values([
+      { id: childId, companyId: seeded.companyId, title: "Child", status: "done", priority: "medium", parentId: seeded.issueId, createdByUserId: seeded.responsibleUserId },
+    ]);
+    await db.insert(issues).values([
+      { id: grandchildId, companyId: seeded.companyId, title: "Grandchild", status: "todo", priority: "medium", parentId: childId, createdByAgentId: seeded.agentId },
+    ]);
+    const setStatus = (id: string, status: string) => db.update(issues).set({ status }).where(eq(issues.id, id));
+    const summaries = async (viewer: ReturnType<typeof boardApp>, view?: string) => {
+      const { body } = await request(viewer).get(`/api/companies/${seeded.companyId}/issues`)
+        .query({ includeSubtreeSummary: "true", ...(view ? { view } : {}) }).expect(200);
+      return new Map((body as Array<{ id: string; subtreeSummary: unknown }>).map((row) => [row.id, row.subtreeSummary]));
+    };
+
+    // Completing the parent archives it from the inbox, which is not a choice to hide its tree.
+    await issueService(db).update(seeded.issueId, {
+      status: "done", actorUserId: seeded.responsibleUserId, companyGuard: seeded.companyId,
+    });
+    expect(await db.select().from(issueInboxArchives)).toHaveLength(1);
+    expect((await summaries(owner)).get(seeded.issueId)).toEqual({
+      descendantCount: 2, openDescendantCount: 1, archivedForMe: false, inArchivedTreeForMe: false,
+    });
+    await setStatus(grandchildId, "cancelled");
+    for (const view of [undefined, "index"]) {
+      expect((await summaries(owner, view)).get(seeded.issueId)).toEqual({
+        descendantCount: 2, openDescendantCount: 0, archivedForMe: false, inArchivedTreeForMe: false,
+      });
+    }
+
+    await request(owner).post(`/api/issues/${seeded.issueId}/inbox-archive`).send({}).expect(200);
+    const archived = await summaries(owner);
+    expect(archived.get(seeded.issueId)).toMatchObject({ archivedForMe: true, inArchivedTreeForMe: true });
+    expect(archived.get(childId)).toMatchObject({ archivedForMe: false, inArchivedTreeForMe: true });
+    const peerView = await summaries(peer);
+    expect(peerView.get(seeded.issueId)).toMatchObject({ archivedForMe: false, inArchivedTreeForMe: false });
+    expect(peerView.get(childId)).toMatchObject({ inArchivedTreeForMe: false });
+
+    // A reopened sub-task brings the whole tree back.
+    await setStatus(grandchildId, "todo");
+    const reopened = await summaries(owner);
+    expect(reopened.get(seeded.issueId)).toMatchObject({ openDescendantCount: 1, archivedForMe: false, inArchivedTreeForMe: false });
+    expect(reopened.get(childId)).toMatchObject({ inArchivedTreeForMe: false });
+
+    await setStatus(grandchildId, "done");
+    expect((await summaries(owner)).get(childId)).toMatchObject({ inArchivedTreeForMe: true });
+    await request(owner).delete(`/api/issues/${seeded.issueId}/inbox-archive`).send({}).expect(200);
+    expect((await summaries(owner)).get(childId)).toMatchObject({ inArchivedTreeForMe: false });
+
+    const plain = await request(owner).get(`/api/companies/${seeded.companyId}/issues`).expect(200);
+    expect(plain.body[0]).not.toHaveProperty("subtreeSummary");
+    await request(owner).get(`/api/companies/${seeded.companyId}/issues`).query({ includeSubtreeSummary: "maybe" }).expect(400);
+  });
+
   it.each([false, true])("allows manual archive during human completion (existing archive: %s)", async (alreadyArchived) => {
     const seeded = await seed();
     const svc = issueService(db);

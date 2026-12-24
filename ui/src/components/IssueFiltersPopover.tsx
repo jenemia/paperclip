@@ -119,6 +119,7 @@ export function IssueFiltersPopover({
   enableLiveRunsFilter = true,
   enableAgentCreatedVisibilityFilter = false,
   enableRoutineTasksFilter = false,
+  enableArchivedTasksFilter = false,
   buttonVariant = "ghost",
   iconOnly = false,
   creators,
@@ -136,6 +137,7 @@ export function IssueFiltersPopover({
   enableLiveRunsFilter?: boolean;
   enableAgentCreatedVisibilityFilter?: boolean;
   enableRoutineTasksFilter?: boolean;
+  enableArchivedTasksFilter?: boolean;
   buttonVariant?: "ghost" | "outline";
   iconOnly?: boolean;
   creators?: CreatorOption[];
@@ -568,7 +570,7 @@ export function IssueFiltersPopover({
                 </div>
               ) : null}
 
-              {enableLiveRunsFilter || enableAgentCreatedVisibilityFilter || enableRoutineTasksFilter ? <div className="space-y-1" data-filter-options="visibility">
+              {enableLiveRunsFilter || enableAgentCreatedVisibilityFilter || enableRoutineTasksFilter || enableArchivedTasksFilter ? <div className="space-y-1" data-filter-options="visibility">
                 <span className="text-xs text-muted-foreground">Visibility</span>
                 {enableLiveRunsFilter ? <label className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1 hover:bg-accent/50">
                   <Checkbox
@@ -592,6 +594,13 @@ export function IssueFiltersPopover({
                     onCheckedChange={(checked) => onChange({ routineTasksOnly: checked === true })}
                   />
                   <span className="text-sm">Routine tasks</span>
+                </label> : null}
+                {enableArchivedTasksFilter ? <label className="flex cursor-pointer items-center gap-2 rounded-sm px-2 py-1 hover:bg-accent/50">
+                  <Checkbox
+                    checked={state.showArchivedTasks === true}
+                    onCheckedChange={(checked) => onChange({ showArchivedTasks: checked === true })}
+                  />
+                  <span className="text-sm">Show archived tasks</span>
                 </label> : null}
               </div> : null}
             </div>

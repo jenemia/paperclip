@@ -37,6 +37,7 @@ import { readNativeMonitorSource } from "./native-runtime/native-monitor-deliver
 import { readNativeContinuationSource } from "./native-runtime/native-continuation-delivery.js";
 import { measureRunPhase } from "./execution-preparation-timing.js";
 import { automaticReadRecoveryCleanupCondition, directHumanCommentCondition, humanCreatedIssueCondition, pendingUserRequestCondition, pendingUserRequestRowCondition, touchedByUserCondition, userParticipationActivityCondition } from "./issue-participation.js";
+import { COMPLETION_ARCHIVE_SOURCE, issueSubtreeSummaryMap } from "./issue-subtree-summary.js";
 import { ISSUE_LOCAL_INBOX_ACTIVITY_ACTIONS, inboxArchiveReactivatedCondition } from "./issue-participation-candidates.js";
 import { selectIssueListCandidatePage } from "./issue-list-candidates.js";
 import {
@@ -201,6 +202,7 @@ import type {
   IssueCommentMetadata,
   IssueCommentPresentation,
   IssueBlockerAttention,
+  IssueSubtreeSummary,
   IssueReviewAttention,
   IssueBlockedInboxAttention,
   IssueBlockedInboxIssueRef,
@@ -1983,7 +1985,7 @@ export function parseStatusFilter(
 /** Closed, content-free phases of `issueService.list`, for response timing headers and OTel spans. */
 export type IssueListPhase =
   | "candidates" | "query" | "labels" | "active_runs" | "user_stats" | "read_stats" | "last_activity"
-  | "archives" | "active_archives" | "blocked_by" | "live_descendants" | "attention"
+  | "archives" | "active_archives" | "blocked_by" | "live_descendants" | "subtree_summary" | "attention"
   | "blocker_attention" | "review_attention" | "blocked_inbox_attention";
 
 export interface IssueListOptions {
@@ -2071,6 +2073,8 @@ export interface IssueFilters {
   includeBlockedBy?: boolean;
   includeBlockedInboxAttention?: boolean;
   includeLiveDescendantSummary?: boolean;
+  /** Adds `subtreeSummary` to each row; `userId` is the viewer whose archives apply. */
+  subtreeSummary?: { userId: string | null };
   hasPlanDocument?: boolean;
   lowTrustBoundary?: LowTrustBoundary & { companyId: string };
   readCondition?: SQL<boolean>;
@@ -2120,6 +2124,7 @@ type IssueWithLabels = IssueRow & {
 };
 type IssueWithLabelsAndRun = IssueWithLabels & {
   activeRun: IssueActiveRunRow | null;
+  subtreeSummary?: IssueSubtreeSummary;
 };
 type IssueUserCommentStats = {
   issueId: string;
@@ -4103,6 +4108,7 @@ export type AssembleIssueListRowsInput = {
   blockedInboxAttentionByIssueId: Map<string, IssueBlockedInboxAttention>;
   includeLiveDescendantSummary: boolean;
   liveDescendantCountByIssueId: Map<string, LiveDescendantCounts>;
+  subtreeSummaryByIssueId?: Map<string, IssueSubtreeSummary> | null;
   contextUserId?: string;
   descriptionsDecoded?: boolean;
 };
@@ -4129,6 +4135,7 @@ export function assembleIssueListRows(
     blockedInboxAttentionByIssueId,
     includeLiveDescendantSummary,
     liveDescendantCountByIssueId,
+    subtreeSummaryByIssueId,
     contextUserId,
     descriptionsDecoded = false,
   } = input;
@@ -4226,6 +4233,9 @@ export function assembleIssueListRows(
       out.liveDescendantCount = counts?.live ?? 0;
       out.runningDescendantCount = counts?.running ?? 0;
     }
+
+    const subtreeSummary = subtreeSummaryByIssueId?.get(row.id);
+    if (subtreeSummary) out.subtreeSummary = subtreeSummary;
 
     result[i] = out as unknown as IssueWithLabelsAndRun;
   }
@@ -10205,6 +10215,10 @@ export function issueService(db: Db) {
           includeLiveDescendantSummary
             ? timePhase("live_descendants", () => liveDescendantCountMapForIssues(db, companyId, targetIds))
             : Promise.resolve(new Map<string, LiveDescendantCounts>()),
+          filters?.subtreeSummary
+            ? timePhase("subtree_summary", () =>
+                issueSubtreeSummaryMap(db, companyId, targetIds, filters.subtreeSummary!.userId))
+            : Promise.resolve(null),
         ] as const);
 
       if (overlapPageQueryWithWave3 && pageIds && candidateSelection?.parentIdByIssueId) {
@@ -10293,6 +10307,7 @@ export function issueService(db: Db) {
           activeArchiveIds,
           blockedByMap,
           liveDescendantCountByIssueId,
+          subtreeSummaryByIssueId,
         ],
         [
           blockerAttentionByIssueId,
@@ -10361,6 +10376,7 @@ export function issueService(db: Db) {
         blockedInboxAttentionByIssueId,
         includeLiveDescendantSummary,
         liveDescendantCountByIssueId,
+        subtreeSummaryByIssueId,
         contextUserId,
         descriptionsDecoded: true,
       });
@@ -14489,7 +14505,7 @@ export function issueService(db: Db) {
               userId: actorUserId,
               archivedAt: archiveState.archivedAt,
               targetResolvedFrom: "responsible_user",
-              source: "issue_status_done",
+              source: COMPLETION_ARCHIVE_SOURCE,
             },
           });
           activityPublications.push(publication);

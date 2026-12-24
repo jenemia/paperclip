@@ -760,6 +760,7 @@ export type {
 export type {
   CompactIssue,
   IssueInboxArchiveFilter,
+  IssueSubtreeSummary,
   IssueSummary,
   Issue,
   IssueChangeReceiptEntry,
