@@ -22,6 +22,7 @@ import {
   type RecoveryLivenessContext,
 } from "../lib/recovery-lineage";
 import { StatusIcon, getStatusIconLabel } from "./StatusIcon";
+import { AssigneeTitlePrefix } from "./AssigneeTitlePrefix";
 import { hasAssignedBacklogBlocker } from "../lib/issue-blockers";
 import { ExternalObjectStatusSummary } from "./ExternalObjectStatusSummary";
 import { Badge } from "@/components/ui/badge";
@@ -393,7 +394,7 @@ export function IssueRow({
             <span data-slot="task-row-title-cluster" className="flex min-w-0 flex-1 items-baseline gap-1.5 sm:items-center">
               {refreshed ? (
                 <CellMarquee cell="task" active={titleFocused} slot="task-row-title" contentSlot="task-row-title-text" tabbable={false} className={cn("min-w-0", isUnread && "font-semibold", ANALYTICS_WORK_CONTENT_CLASS, titleClassName)}>
-                  {issue.title}{titleSuffix}
+                  <AssigneeTitlePrefix issue={issue} />{issue.title}{titleSuffix}
                 </CellMarquee>
               ) : <span
                 data-slot="task-row-title"
@@ -404,7 +405,7 @@ export function IssueRow({
                   titleClassName,
                 )}
               >
-                {issue.title}{titleSuffix}
+                <AssigneeTitlePrefix issue={issue} />{issue.title}{titleSuffix}
               </span>}
               {stableLayout && recoveryIndicator ? (
                 <span data-slot="task-row-recovery">
@@ -527,7 +528,7 @@ export function IssueRow({
             data-slot="task-row-title"
             className={cn("min-w-0 line-clamp-2 text-sm sm:truncate sm:line-clamp-none", isUnread && "font-semibold", ANALYTICS_WORK_CONTENT_CLASS, titleClassName)}
           >
-            {issue.title}{titleSuffix}
+            <AssigneeTitlePrefix issue={issue} />{issue.title}{titleSuffix}
           </span>
           {recoveryIndicator}
         </span>
