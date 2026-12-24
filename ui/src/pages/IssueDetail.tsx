@@ -271,6 +271,7 @@ import { routinePath } from "@/components/routine-page/routine-routes";
 import { liveBlueBadge } from "../lib/status-colors";
 import { ProjectTile } from "../components/ProjectTile";
 import { InlineEditor } from "../components/InlineEditor";
+import { AssigneeTitlePrefix } from "../components/AssigneeTitlePrefix";
 import { useDesignSandbox } from "../context/DesignSandboxContext";
 import type {
   IssueChatComposerHandle,
@@ -8458,6 +8459,9 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
             data-slot="task-detail-title"
             className="flex min-w-0 flex-1 items-baseline gap-2"
           >
+            <span className="shrink-0 text-base font-semibold empty:hidden">
+              <AssigneeTitlePrefix issue={issue} />
+            </span>
             <InlineEditor
               value={issue.title}
               replayContent="work"
@@ -8901,6 +8905,12 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
               </IssuePrivacyActions>
         </div>
       </div>
+
+      {!streamlinedTaskDetailEnabled ? (
+        <div className="text-sm font-semibold empty:hidden">
+          <AssigneeTitlePrefix issue={issue} />
+        </div>
+      ) : null}
 
       {!streamlinedTaskDetailEnabled ? (
         <InlineEditor
