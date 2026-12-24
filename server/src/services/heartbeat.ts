@@ -514,6 +514,7 @@ import {
 
 import {
   parseIssueExecutionState,
+  PENDING_REVIEW_RESUMABLE_STATUSES,
 } from "./issue-execution-policy.js";
 import {
   issueTreeControlService,
@@ -815,17 +816,22 @@ export function shouldAutoCheckoutIssueForWake(input: {
 }
 
 /**
- * A pending stage is never checked out, so a reviewer or approver whose own
- * blocker left the task Blocked needs it put back in review to decide. The same
- * wake rules as checkout apply.
+ * A pending stage is never checked out, so a reviewer or approver whose task
+ * left In Review with its stage still pending needs it put back to decide. Their
+ * own blocker leaves it Blocked; execution recovery then returns it to Todo. A
+ * recovered run keeps the wake reason of the run it replaces, so the review and
+ * approval request reasons count here, unlike for checkout.
  */
-export function shouldResumeBlockedReviewForWake(
+export function shouldResumePendingReviewForWake(
   input: Parameters<typeof shouldAutoCheckoutIssueForWake>[0],
 ) {
-  if (input.issueStatus !== "blocked") return false;
+  if (!PENDING_REVIEW_RESUMABLE_STATUSES.some((status) => status === input.issueStatus)) return false;
   const state = parseIssueExecutionState(input.issueExecutionState);
   if (state?.status !== "pending" || state.currentParticipant?.agentId !== input.agentId) return false;
-  return shouldAutoCheckoutIssueForWake({ ...input, issueExecutionState: null });
+  if (input.issueAssigneeAgentId !== input.agentId || !input.isDependencyReady) return false;
+  if (isContextCompactionRun(input.contextSnapshot)) return false;
+  const wakeReason = readNonEmptyString(input.contextSnapshot?.wakeReason);
+  return Boolean(wakeReason) && wakeReason !== "issue_comment_mentioned" && wakeReason !== "source_scoped_recovery_action";
 }
 
 export function resolvedInteractionCheckoutExpectedStatuses() {
@@ -2782,7 +2788,7 @@ export function heartbeatService(
         issueId &&
         issueContext &&
         !dependencyResponse &&
-        shouldResumeBlockedReviewForWake({
+        shouldResumePendingReviewForWake({
           contextSnapshot: context,
           issueStatus: issueContext.status,
           issueAssigneeAgentId: issueContext.assigneeAgentId,
@@ -2791,10 +2797,11 @@ export function heartbeatService(
           agentId: agent.id,
         })
       ) {
-        const resumed = await timePreparation("issue_checkout", () => issuesSvc.resumeBlockedReview({
+        const resumed = await timePreparation("issue_checkout", () => issuesSvc.resumePendingReview({
           companyId: agent.companyId, issueId, agentId: agent.id, runId: run.id,
         }));
         if (resumed) {
+          const previousStatus = issueContext.status;
           await logActivity(db, {
             companyId: agent.companyId,
             actorType: "system",
@@ -2804,8 +2811,8 @@ export function heartbeatService(
             action: "issue.updated",
             entityType: "issue",
             entityId: issueId,
-            details: { status: "in_review", previousStatus: "blocked", reason: "blocked_review_resumed",
-              _previous: { status: "blocked" } },
+            details: { status: "in_review", previousStatus, reason: "pending_review_resumed",
+              _previous: { status: previousStatus } },
           });
           issueContext = await timePreparation("issue_context", () => getIssueExecutionContext(agent.companyId, issueId));
         }
