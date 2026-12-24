@@ -103,7 +103,7 @@ import {
   KANBAN_COLUMN_PAGE_SIZE_OPTIONS,
   type KanbanColumnPageSize,
 } from "./KanbanBoard";
-import { buildIssueTree, countDescendants } from "../lib/issue-tree";
+import { buildIssueTree, countDescendants, isParentCollapsed, setParentCollapsed } from "../lib/issue-tree";
 import { getInboxKeyboardSelectionIndex } from "../lib/inbox";
 import { hasBlockingShortcutDialog, isKeyboardShortcutTextInputTarget } from "../lib/keyboardShortcuts";
 import { buildSubIssueDefaultsForViewer } from "../lib/subIssueDefaults";
@@ -182,6 +182,8 @@ export type IssueViewState = IssueFilterState & {
   showDateGroupSeparators: boolean;
   collapsedGroups: string[];
   collapsedParents: string[];
+  /** Finished parents a person opened; they start folded where the list knows they are finished. */
+  expandedParents: string[];
   boardCardDensity: BoardCardDensity;
   boardColdLaneMode: BoardColdLaneMode;
   boardColumnPageSize: BoardColumnPageSize;
@@ -197,6 +199,7 @@ const defaultViewState: IssueViewState = {
   showDateGroupSeparators: true,
   collapsedGroups: [],
   collapsedParents: [],
+  expandedParents: [],
   boardCardDensity: "auto",
   boardColdLaneMode: "expanded",
   boardColumnPageSize: KANBAN_COLUMN_DEFAULT_PAGE_SIZE,
@@ -240,6 +243,9 @@ function normalizeIssueViewState(value: unknown): IssueViewState {
       : [],
     collapsedParents: Array.isArray(parsed.collapsedParents)
       ? parsed.collapsedParents.filter((entry): entry is string => typeof entry === "string")
+      : [],
+    expandedParents: Array.isArray(parsed.expandedParents)
+      ? parsed.expandedParents.filter((entry): entry is string => typeof entry === "string")
       : [],
     boardCardDensity: normalizeBoardCardDensity(parsed.boardCardDensity),
     boardColdLaneMode: normalizeBoardColdLaneMode(parsed.boardColdLaneMode),
@@ -801,6 +807,8 @@ function StreamlinedIssuesList({
   }, []);
   const { selectedCompanyId } = useCompany();
   const { openNewIssue } = useDialogActions();
+  // Rows then say whether a whole tree is finished and archived, so finished parents fold and hide.
+  const finishedParentsEnabled = searchFilters?.includeSubtreeSummary === true;
   const { data: session } = useQuery({
     queryKey: queryKeys.auth.session,
     queryFn: () => authApi.getSession(),
@@ -970,7 +978,7 @@ function StreamlinedIssuesList({
     queryKey: [
       ...queryKeys.issues.search(selectedCompanyId!, normalizedIssueSearch, projectId),
       searchFilters ?? {},
-      ...(searchFilters?.inboxArchive ? [PERSONAL_ARCHIVE_QUERY_KEY] : []),
+      ...(searchFilters?.inboxArchive || finishedParentsEnabled ? [PERSONAL_ARCHIVE_QUERY_KEY] : []),
       creationRequestFilters,
       enableAgentCreatedVisibilityFilter && viewState.viewMode === "list" ? "index" : "compact",
       ISSUE_SEARCH_RESULT_LIMIT,
@@ -997,6 +1005,7 @@ function StreamlinedIssuesList({
         projectId ?? "__all-projects__",
         searchFilters ?? {},
         creationRequestFilters,
+        ...(finishedParentsEnabled ? [PERSONAL_ARCHIVE_QUERY_KEY] : []),
         "compact",
         ISSUE_BOARD_COLUMN_RESULT_LIMIT,
       ],
@@ -1301,9 +1310,13 @@ function StreamlinedIssuesList({
   const externalObjectFilterError = hasExternalObjectStatusFilters ? externalObjectSummariesError : null;
 
   const updatedFilterNow = useIssueUpdatedFilterNow(searchScopedIssues, viewState.updatedWithin);
+  const hidesArchivedTrees = finishedParentsEnabled && !viewState.showArchivedTasks;
+  const withoutArchivedTrees = useCallback((rows: Issue[]) => hidesArchivedTrees
+    ? rows.filter((issue) => !issue.subtreeSummary?.inArchivedTreeForMe)
+    : rows, [hidesArchivedTrees]);
   const filtered = useMemo(() => {
     const filteredByControls = applyIssueFilters(
-      searchScopedIssues,
+      withoutArchivedTrees(searchScopedIssues),
       viewState,
       currentUserId,
       enableAgentCreatedVisibilityFilter,
@@ -1324,6 +1337,7 @@ function StreamlinedIssuesList({
     });
   }, [
     searchScopedIssues,
+    withoutArchivedTrees,
     viewState,
     currentUserId,
     enableAgentCreatedVisibilityFilter,
@@ -1405,6 +1419,9 @@ function StreamlinedIssuesList({
     selectedCompanyId, filtered.slice(0, renderedIssueRowLimit), viewState.collapsedParents,
     hierarchyEnabled,
     hierarchyRowBudget,
+    finishedParentsEnabled
+      ? { expandedParents: viewState.expandedParents, queryKeyPart: PERSONAL_ARCHIVE_QUERY_KEY }
+      : undefined,
   );
   // Resolve the initial tree before reveal: inserting ancestors/children later would move rows.
   // Hierarchy queries retain existing context during subsequent reads.
@@ -1506,9 +1523,13 @@ function StreamlinedIssuesList({
   const groupedContent = useMemo(() => baseGroupedContent.map((group) => ({
     ...group,
     items: enableAgentCreatedVisibilityFilter && !viewState.showAgentCreatedTasks && !viewState.routineTasksOnly && viewState.nestingEnabled && viewState.viewMode === "list"
-      ? includeIssueHierarchyContext(group.items, [...issues, ...hierarchy.issues])
+      ? includeIssueHierarchyContext(group.items, withoutArchivedTrees([...issues, ...hierarchy.issues]))
       : group.items,
-  })), [baseGroupedContent, hierarchy.issues, issues, enableAgentCreatedVisibilityFilter, viewState.showAgentCreatedTasks, viewState.routineTasksOnly, viewState.nestingEnabled, viewState.viewMode]);
+  })), [baseGroupedContent, hierarchy.issues, issues, withoutArchivedTrees, enableAgentCreatedVisibilityFilter, viewState.showAgentCreatedTasks, viewState.routineTasksOnly, viewState.nestingEnabled, viewState.viewMode]);
+  // A folded parent loads one marker child, which may itself sit in a hidden archived tree.
+  const hasSubTaskRows = useCallback((issue: Issue, children: Issue[]) => children.length > 0
+    || (hierarchyEnabled && (issue.subtreeSummary?.descendantCount ?? 0) > 0 && isParentCollapsed(issue, viewState)),
+  [hierarchyEnabled, viewState.collapsedParents, viewState.expandedParents]);
   const visibleListRowCount = groupedContent.reduce((total, group) => total + group.items.length, 0);
 
 
@@ -1530,12 +1551,12 @@ function StreamlinedIssuesList({
       const walk = (issue: Issue) => {
         budgetCount += 1;
         const children = childMap.get(issue.id) ?? [];
-        const expanded = !viewState.collapsedParents.includes(issue.id);
+        const expanded = !isParentCollapsed(issue, viewState);
         if (!collapsed) {
           out.push({
             type: "issue",
             issue,
-            hasChildren: children.length > 0,
+            hasChildren: hasSubTaskRows(issue, children),
             expanded,
             budgetOrdinal: budgetCount,
           });
@@ -1550,7 +1571,9 @@ function StreamlinedIssuesList({
     viewState.viewMode,
     viewState.collapsedGroups,
     viewState.collapsedParents,
+    viewState.expandedParents,
     viewState.nestingEnabled,
+    hasSubTaskRows,
   ]);
   // The top rows the list renders, in display order (collapsed groups and
   // parents hide theirs), so the preload warms what a person can click.
@@ -1574,6 +1597,7 @@ function StreamlinedIssuesList({
     issueLinkState,
     collapsedGroups: viewState.collapsedGroups,
     collapsedParents: viewState.collapsedParents,
+    expandedParents: viewState.expandedParents,
     updateView,
   });
   listNavStateRef.current = {
@@ -1583,6 +1607,7 @@ function StreamlinedIssuesList({
     issueLinkState,
     collapsedGroups: viewState.collapsedGroups,
     collapsedParents: viewState.collapsedParents,
+    expandedParents: viewState.expandedParents,
     updateView,
   };
 
@@ -1667,11 +1692,7 @@ function StreamlinedIssuesList({
           e.preventDefault();
           pointerMovedSinceKeyNavRef.current = false;
           setSelectedNavKey(issuesListNavEntryKey(entry));
-          st.updateView({
-            collapsedParents: collapse
-              ? (st.collapsedParents.includes(entry.issue.id) ? st.collapsedParents : [...st.collapsedParents, entry.issue.id])
-              : st.collapsedParents.filter((id) => id !== entry.issue.id),
-          });
+          st.updateView(setParentCollapsed(entry.issue, collapse, st));
           break;
         }
         case "Enter": {
@@ -2068,6 +2089,7 @@ function StreamlinedIssuesList({
 
           <IssueFiltersPopover
             enableRoutineTasksFilter={routineTasksOnly !== undefined}
+            enableArchivedTasksFilter={finishedParentsEnabled}
             state={viewState}
             onChange={updateView}
             buttonVariant="outline"
@@ -2211,6 +2233,7 @@ function StreamlinedIssuesList({
           collapsedStatuses={boardCollapsedStatuses}
           initialVisibleCount={viewState.boardColumnPageSize}
           revealIncrement={viewState.boardColumnPageSize}
+          getArchiveAction={finishedParentsEnabled ? getArchiveAction : undefined}
           onUpdateIssue={onUpdateIssue}
         />
       ) : (
@@ -2277,9 +2300,9 @@ function StreamlinedIssuesList({
                   remainingRowsToRender -= 1;
 
                   const children = childMap.get(issue.id) ?? [];
-                  const hasChildren = children.length > 0;
+                  const hasChildren = hasSubTaskRows(issue, children);
                   const totalDescendants = hasChildren ? countDescendants(issue.id, childMap) : 0;
-                  const isExpanded = !viewState.collapsedParents.includes(issue.id);
+                  const isExpanded = !isParentCollapsed(issue, viewState);
                   const useDeferredRowRendering = !(hasChildren && isExpanded);
                   const issueProject = issue.projectId ? projectById.get(issue.projectId) ?? null : null;
                   const parentIssue = issue.parentId ? issueById.get(issue.parentId) ?? null : null;
@@ -2300,11 +2323,7 @@ function StreamlinedIssuesList({
                   const toggleCollapse = (e: { preventDefault: () => void; stopPropagation: () => void }) => {
                     e.preventDefault();
                     e.stopPropagation();
-                    updateView({
-                      collapsedParents: isExpanded
-                        ? [...viewState.collapsedParents, issue.id]
-                        : viewState.collapsedParents.filter((id) => id !== issue.id),
-                    });
+                    updateView(setParentCollapsed(issue, isExpanded, viewState));
                   };
                   const checklistMeta = workflowChecklistMeta;
                   const checklistStepNumber = checklistMeta?.stepNumberByIssueId.get(issue.id) ?? null;
@@ -2463,7 +2482,15 @@ function StreamlinedIssuesList({
                         showIdentifier={visibleIssueColumnSet.has("id") && availableIssueColumnSet.has("id")}
                         mobileLeading={
                           hasChildren ? (
-                            <button type="button" data-slot="icon-button" onClick={toggleCollapse}>
+                            <button
+                              type="button"
+                              data-slot="icon-button"
+                              // The hit area covers the whole row height: a near miss would open the task.
+                              className="after:absolute after:-inset-x-2 after:-top-2.5 after:-bottom-8"
+                              aria-label={isExpanded ? "Collapse sub-tasks" : "Expand sub-tasks"}
+                              aria-expanded={isExpanded}
+                              onClick={toggleCollapse}
+                            >
                               <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", isExpanded && "rotate-90")} />
                             </button>
                           ) : (
@@ -2480,7 +2507,8 @@ function StreamlinedIssuesList({
                                 data-slot="icon-button"
                                 aria-label={uiRefresh ? (`${isExpanded ? "Collapse" : "Expand"} ${issue.title}`) : undefined}
                                 aria-expanded={uiRefresh ? isExpanded : undefined}
-                                className="relative z-10 hidden w-4 shrink-0 items-center justify-center sm:inline-flex"
+                                // The hit area covers the whole row height: a near miss would open the task.
+                                className="relative z-10 hidden w-4 shrink-0 items-center justify-center self-stretch after:absolute after:-inset-x-2 after:-inset-y-2 sm:inline-flex"
                                 onClick={toggleCollapse}
                               >
                                 <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", isExpanded && "rotate-90")} />
@@ -2686,7 +2714,7 @@ function StreamlinedIssuesList({
                     previousAgeBucket = currentAgeBucket;
                   }
                   nodes.push(node);
-                  if (!viewState.collapsedParents.includes(issue.id)) {
+                  if (!isParentCollapsed(issue, viewState)) {
                     for (const child of childMap.get(issue.id) ?? []) {
                       appendIssueRow(child, depth + 1);
                     }

@@ -119,14 +119,20 @@ export async function loadIssueHierarchyChildren(
     oneChildPerParent?: boolean,
     options?: { signal?: AbortSignal },
   ) => Promise<Issue[]>,
-  options?: { signal?: AbortSignal },
+  options?: { signal?: AbortSignal; isCollapsed?: (issue: Issue) => boolean },
 ): Promise<{ issues: Issue[]; hasMore: boolean }> {
   const signal = options?.signal;
+  const readOptions = signal ? { signal } : undefined;
   throwIfAborted(signal);
   const context: Issue[] = [];
   const visited = new Set<string>();
   const fetched = new Set<string>();
   const collapsed = new Set(collapsedParents);
+  // Parents that start folded are only known once their row is loaded.
+  const noteCollapsed = (issue: Issue) => {
+    if (options?.isCollapsed?.(issue)) collapsed.add(issue.id);
+  };
+  matches.forEach(noteCollapsed);
   let requests = 0;
   let loadedRows = 0;
   let probes = 0;
@@ -141,6 +147,7 @@ export async function loadIssueHierarchyChildren(
         if (loadedRows >= rowBudget) return "budgetExhausted";
         fetched.add(child.id);
         context.push(child);
+        noteCollapsed(child);
         loadedRows += 1;
         if (!visited.has(child.id)) next.push(child.id);
       }
@@ -160,7 +167,7 @@ export async function loadIssueHierarchyChildren(
       collapsedChunks,
       HIERARCHY_CHUNK_CONCURRENCY,
       signal,
-      (batch) => readChildren(batch, batch.length, 0, true, options),
+      (batch) => readChildren(batch, batch.length, 0, true, readOptions),
     );
     for (let index = 0; index < collapsedChunks.length; index += 1) {
       probes += collapsedChunks[index]!.length;
@@ -192,7 +199,7 @@ export async function loadIssueHierarchyChildren(
       }
       requests += wave.length;
       const waveRows = await Promise.all(
-        wave.map((parentIds, index) => readChildren(parentIds, waveLimits[index]!, 0, undefined, options)),
+        wave.map((parentIds, index) => readChildren(parentIds, waveLimits[index]!, 0, undefined, readOptions)),
       );
       throwIfAborted(signal);
       for (let index = 0; index < wave.length; index += 1) {
@@ -207,7 +214,7 @@ export async function loadIssueHierarchyChildren(
           if (requests >= rowBudget) return { issues: context, hasMore: true };
           requests += 1;
           const limit = Math.min(HIERARCHY_CHUNK_SIZE, rowBudget - loadedRows);
-          const moreRows = await readChildren(parentIds, limit, offset, undefined, options);
+          const moreRows = await readChildren(parentIds, limit, offset, undefined, readOptions);
           throwIfAborted(signal);
           status = consumeExpandedRows(moreRows, limit);
           offset += moreRows.length;

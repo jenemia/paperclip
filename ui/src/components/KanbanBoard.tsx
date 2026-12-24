@@ -19,6 +19,7 @@ import {
   useSortable,
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
+import { InboxArchiveButton, type IssueRowArchiveAction } from "./IssueRow";
 import { StatusIcon } from "./StatusIcon";
 import { taskBoardStatus } from "@/lib/task-status-presentation";
 import { PriorityIcon } from "./PriorityIcon";
@@ -181,6 +182,7 @@ interface KanbanBoardProps {
   revealIncrement?: number;
   /** Proposed clipping indicators, with a single horizontal scroll owner. */
   showOverflowFades?: boolean;
+  getArchiveAction?: (issue: Issue) => IssueRowArchiveAction | undefined;
   onUpdateIssue: (id: string, data: Record<string, unknown>) => void;
 }
 
@@ -198,6 +200,7 @@ function KanbanColumn({
   visibleCount,
   revealIncrement,
   onShowMore,
+  getArchiveAction,
 }: {
   status: BoardStatus;
   issues: Issue[];
@@ -210,6 +213,7 @@ function KanbanColumn({
   visibleCount: number;
   revealIncrement: number;
   onShowMore: () => void;
+  getArchiveAction?: KanbanBoardProps["getArchiveAction"];
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: status, disabled: status === "monitoring" || status === "waiting" });
 
@@ -273,6 +277,7 @@ function KanbanColumn({
               isLive={liveIssueIds?.has(issue.id)}
               subtreeLiveCount={subtreeLiveCounts?.get(issue.id) ?? 0}
               compact={compactCards}
+              archiveAction={getArchiveAction?.(issue)}
               className={tone.card}
             />
           ))}
@@ -306,6 +311,7 @@ function KanbanCard({
   subtreeLiveCount = 0,
   isOverlay,
   compact = false,
+  archiveAction,
   className,
 }: {
   issue: Issue;
@@ -315,6 +321,7 @@ function KanbanCard({
   subtreeLiveCount?: number;
   isOverlay?: boolean;
   compact?: boolean;
+  archiveAction?: IssueRowArchiveAction;
   className?: string;
 }) {
   const {
@@ -344,7 +351,7 @@ function KanbanCard({
       {...attributes}
       {...listeners}
       className={cn(
-        "block cursor-grab active:cursor-grabbing transition-shadow",
+        "relative block cursor-grab active:cursor-grabbing transition-shadow",
         isDragging && !isOverlay ? "opacity-30" : "",
         isOverlay ? "shadow-lg ring-1 ring-primary/20" : "hover:shadow-sm",
         compact ? "p-2" : "p-2.5",
@@ -419,6 +426,18 @@ function KanbanCard({
           </Badge>
         ) : null}
       </Link>
+      {archiveAction ? (
+        // Pressing the button must not start a card drag.
+        <span className="absolute right-1 top-1" onPointerDown={(event) => event.stopPropagation()}>
+          <InboxArchiveButton
+            iconOnly
+            alwaysVisible={archiveAction.alwaysVisible}
+            archived={archiveAction.archived}
+            disabled={archiveAction.disabled}
+            onArchive={archiveAction.onClick}
+          />
+        </span>
+      ) : null}
     </Card>
   );
 }
@@ -436,6 +455,7 @@ export function KanbanBoard({
   initialVisibleCount = KANBAN_COLUMN_INITIAL_VISIBLE_LIMIT,
   revealIncrement = KANBAN_COLUMN_REVEAL_INCREMENT,
   showOverflowFades = false,
+  getArchiveAction,
   onUpdateIssue,
 }: KanbanBoardProps) {
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -515,6 +535,7 @@ export function KanbanBoard({
       collapsed={collapsedStatusSet.has(status) || (collapsedStatusSet.size > 0 && columnIssues[status].length === 0)}
       visibleCount={visibleCountByStatus[status] ?? initialVisibleCount}
       revealIncrement={revealIncrement}
+      getArchiveAction={getArchiveAction}
       onShowMore={() => {
         setVisibleState((current) => {
           const counts = current.paginationKey === paginationKey ? current.counts : {};

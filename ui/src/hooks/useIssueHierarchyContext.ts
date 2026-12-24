@@ -2,6 +2,7 @@ import { useRef } from "react";
 import { useQueryView } from "../components/QueryView";
 import { loadIssueHierarchyAncestors, loadIssueHierarchyChildren } from "../lib/issue-hierarchy-context";
 import { useQuery } from "@tanstack/react-query";
+import { isParentCollapsed } from "../lib/issue-tree";
 import type { Issue } from "@paperclipai/shared";
 import { issuesApi } from "../api/issues";
 import { queryKeys } from "../lib/queryKeys";
@@ -80,15 +81,30 @@ function resolveCanonicalStringList(
   return canonical;
 }
 
-export function useIssueHierarchyContext(companyId: string | null, matches: Issue[], collapsedParents: string[], enabled: boolean, rowBudget: number) {
+const NO_IDS: string[] = [];
+
+export function useIssueHierarchyContext(companyId: string | null, matches: Issue[], collapsedParents: string[], enabled: boolean, rowBudget: number, finishedParents?: {
+  /** Finished parents a person opened. Passing this folds the others by default. */
+  expandedParents: string[];
+  /** Extra query-key part, so archive changes refresh these rows. */
+  queryKeyPart: string;
+}) {
   // Callers may pass freshly sliced arrays each render; reuse canonicalized
   // sorted arrays when the element sequence is unchanged to avoid re-sorting.
   const matchKeysCacheRef = useRef<CanonicalMatchKeysCache | null>(null);
   const collapsedCacheRef = useRef<CanonicalStringListCache | null>(null);
+  const expandedCacheRef = useRef<CanonicalStringListCache | null>(null);
   const { parents, matchIds } = resolveCanonicalMatchKeys(matchKeysCacheRef, matches);
   const collapsedParentIds = resolveCanonicalStringList(collapsedCacheRef, collapsedParents);
+  const expandedParentIds = resolveCanonicalStringList(expandedCacheRef, finishedParents?.expandedParents ?? NO_IDS);
+  const summaryKey = finishedParents ? [finishedParents.queryKeyPart] : [];
+  const summaryFilter = finishedParents ? { includeSubtreeSummary: true } : {};
+  // Folding depends on the matches' own state, not just their ids.
+  const autoCollapsedKey = finishedParents
+    ? [matches.filter((issue) => isParentCollapsed(issue, { collapsedParents: [], expandedParents: [] })).map((issue) => issue.id).sort(), expandedParentIds]
+    : [];
   const ancestors = useQuery<Issue[]>({
-    queryKey: [...queryKeys.issues.list(companyId ?? "__unscoped__"), "hierarchy-index-ancestors", parents],
+    queryKey: [...queryKeys.issues.list(companyId ?? "__unscoped__"), "hierarchy-index-ancestors", parents, ...summaryKey],
     enabled: enabled && Boolean(companyId) && parents.length > 0,
     staleTime: 30_000,
     placeholderData: (previous) => previous?.filter((issue) => issue.companyId === companyId),
@@ -96,13 +112,13 @@ export function useIssueHierarchyContext(companyId: string | null, matches: Issu
       companyId!,
       parents,
       async (ids, options) => await issuesApi.listCompact(companyId!, {
-        ids, projection: "index", limit: 100, includeRoutineExecutions: true,
+        ids, projection: "index", limit: 100, includeRoutineExecutions: true, ...summaryFilter,
       }, options) as Issue[],
       { signal },
     ),
   });
   const children = useQuery<Awaited<ReturnType<typeof loadIssueHierarchyChildren>>>({
-    queryKey: [...queryKeys.issues.list(companyId ?? "__unscoped__"), "hierarchy-index-children", matchIds, collapsedParentIds, rowBudget],
+    queryKey: [...queryKeys.issues.list(companyId ?? "__unscoped__"), "hierarchy-index-children", matchIds, collapsedParentIds, rowBudget, ...summaryKey, ...autoCollapsedKey],
     enabled: enabled && Boolean(companyId) && matchIds.length > 0,
     staleTime: 30_000,
     placeholderData: (previous) => previous ? {
@@ -114,9 +130,14 @@ export function useIssueHierarchyContext(companyId: string | null, matches: Issu
       collapsedParentIds,
       rowBudget,
       async (parentIds, limit, offset, oneChildPerParent, options) => await issuesApi.listCompact(companyId!, {
-        parentIds, oneChildPerParent, projection: "index", limit, offset, includeRoutineExecutions: true,
+        parentIds, oneChildPerParent, projection: "index", limit, offset, includeRoutineExecutions: true, ...summaryFilter,
       }, options) as Issue[],
-      { signal },
+      {
+        signal,
+        isCollapsed: finishedParents
+          ? (issue) => isParentCollapsed(issue, { collapsedParents: collapsedParentIds, expandedParents: expandedParentIds })
+          : undefined,
+      },
     ),
   });
   const ancestorsView = useQueryView(ancestors);

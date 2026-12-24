@@ -70,3 +70,42 @@ export function filterIssueDescendants(rootId: string, items: Issue[]): Issue[] 
 
   return descendants;
 }
+
+/** A closed parent whose sub-tasks, at every depth, are closed too. Needs `subtreeSummary`. */
+export function isFinishedParent(issue: Pick<Issue, "status" | "subtreeSummary">): boolean {
+  const summary = issue.subtreeSummary;
+  return (issue.status === "done" || issue.status === "cancelled")
+    && summary !== undefined
+    && summary.descendantCount > 0
+    && summary.openDescendantCount === 0;
+}
+
+export interface ParentFoldState {
+  /** Parents a person folded. */
+  collapsedParents: string[];
+  /** Finished parents a person opened; finished parents start folded. */
+  expandedParents: string[];
+}
+
+export function isParentCollapsed(
+  issue: Pick<Issue, "id" | "status" | "subtreeSummary">,
+  { collapsedParents, expandedParents }: ParentFoldState,
+): boolean {
+  return isFinishedParent(issue)
+    ? !expandedParents.includes(issue.id)
+    : collapsedParents.includes(issue.id);
+}
+
+export function setParentCollapsed(
+  issue: Pick<Issue, "id" | "status" | "subtreeSummary">,
+  collapsed: boolean,
+  state: ParentFoldState,
+): ParentFoldState {
+  const without = (ids: string[]) => ids.filter((id) => id !== issue.id);
+  const collapsedParents = without(state.collapsedParents);
+  const expandedParents = without(state.expandedParents);
+  if (isFinishedParent(issue)) {
+    return { collapsedParents, expandedParents: collapsed ? expandedParents : [...expandedParents, issue.id] };
+  }
+  return { collapsedParents: collapsed ? [...collapsedParents, issue.id] : collapsedParents, expandedParents };
+}
