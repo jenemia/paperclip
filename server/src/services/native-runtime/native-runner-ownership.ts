@@ -145,6 +145,19 @@ export function nativeRunnerOwnershipNotHeldCondition() {
   )`;
 }
 
+/** The process identity a stop proof was made for. */
+export type ProvenStoppedNativeProcess = Pick<typeof heartbeatRuns.$inferSelect,
+  "processPid" | "processGroupId" | "processStartedAt">;
+
+/** Permits one terminal write on a held run whose recorded process was proven
+ * gone. It matches only the identity that was proven, so a process recorded
+ * after the proof keeps the hold. */
+export function provenStoppedNativeProcessCondition(proven: ProvenStoppedNativeProcess) {
+  return sql`(${heartbeatRuns.processPid} is not distinct from ${proven.processPid}::integer
+    and ${heartbeatRuns.processGroupId} is not distinct from ${proven.processGroupId}::integer
+    and ${heartbeatRuns.processStartedAt} is not distinct from ${proven.processStartedAt?.toISOString() ?? null}::timestamptz)`;
+}
+
 /** Opaque binding for an operator's exact observed controller authority. Never
  * expose the token itself. expiryEpoch must come from Postgres numeric epoch
  * text, which is timezone independent and retains timestamp microseconds. */

@@ -3169,6 +3169,99 @@ describeEmbeddedPostgres(`heartbeat orphaned process recovery (part ${part}/4)`,
     expect(wakeup?.status).toBe("claimed");
   });
 
+  // A restart lost the runner's connection: the run is held "running" under an
+  // unverified owner, with one board-owned card on its task (LYI-380).
+  async function seedHeldNativeRun(process: { pid: number; startedAt?: string }) {
+    const seeded = await seedRunFixture({
+      adapterType: "paperclip_runner",
+      runtimeMode: "native",
+      agentStatus: "running",
+      runErrorCode: "native_execution_ownership_unverified",
+      runError: "adopted runner did not authenticate",
+    });
+    const { companyId, agentId, runId, issueId } = seeded;
+    await db.update(heartbeatRuns).set({ nativeIssueId: issueId, nativePhase: "terminal_failure" })
+      .where(eq(heartbeatRuns.id, runId));
+    await persistHeartbeatRunProcessMetadata(db, runId, { pid: process.pid, processGroupId: null,
+      startedAt: process.startedAt ?? new Date().toISOString(), targetKind: "local" });
+    await db.insert(nativeRunFinalizations).values({ runId, companyId, issueId, phase: "terminal_failure", attempt: 1,
+      recoveryState: "blocked", failureCode: "native_adopted_runner_authentication_timeout" });
+    const [action] = await db.insert(issueRecoveryActions).values({ companyId, sourceIssueId: issueId,
+      kind: "active_run_watchdog", status: "active", ownerType: "board", returnOwnerAgentId: agentId,
+      cause: "native_adopted_runner_authentication_timeout", fingerprint: `held-${runId}`,
+      evidence: { runId }, nextAction: "Resolve the retained runner's ownership.", maxAttempts: 3 }).returning();
+    const readAction = async () => (await db.select().from(issueRecoveryActions)
+      .where(eq(issueRecoveryActions.id, action!.id)))[0]!;
+    return { ...seeded, readAction };
+  }
+
+  async function exitedProcess() {
+    const child = spawnAliveProcess();
+    const startedAt = new Date().toISOString();
+    const exited = new Promise(resolve => child.once("exit", resolve));
+    child.kill("SIGKILL");
+    await exited;
+    return { pid: child.pid!, startedAt };
+  }
+
+  it("keeps a held run's recovery card open while its runner is alive, and never ends that run", async () => {
+    const child = spawnAliveProcess();
+    childProcesses.add(child);
+    const { companyId, agentId, runId, issueId, wakeupRequestId, readAction } = await seedHeldNativeRun({ pid: child.pid! });
+    // A comment sent meanwhile waits behind the held run; it is not a new path.
+    await db.insert(agentWakeupRequests).values({ companyId, agentId, source: "on_demand",
+      status: "deferred_issue_execution", payload: { issueId } });
+    const heartbeat = heartbeatService(db);
+    expect(await heartbeat.reapOrphanedRuns()).toEqual({ reaped: 0, runIds: [] });
+    await recoveryService(db, { enqueueWakeup: vi.fn() }).reconcileActiveRecoveryActions({ companyId });
+    expect(await readAction()).toMatchObject({ status: "active", resolvedAt: null });
+    expect(await heartbeat.getRun(runId)).toMatchObject({ status: "running", finishedAt: null,
+      processPid: child.pid, errorCode: "native_execution_ownership_unverified" });
+    expect(await db.select().from(issues).where(eq(issues.id, issueId)))
+      .toMatchObject([{ executionRunId: runId, checkoutRunId: runId }]);
+    expect(await db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.id, wakeupRequestId)))
+      .toMatchObject([{ status: "claimed" }]);
+    expect(isPidAlive(child.pid!)).toBe(true);
+    expect(mockTerminateLocalService).not.toHaveBeenCalled();
+  });
+
+  it("fails a held run whose recorded process is proven gone and releases its task", async () => {
+    const { runId, issueId, wakeupRequestId } = await seedHeldNativeRun(await exitedProcess());
+    const heartbeat = heartbeatService(db);
+    expect(await heartbeat.reapOrphanedRuns()).toEqual({ reaped: 1, runIds: [runId] });
+    expect(await heartbeat.getRun(runId)).toMatchObject({ status: "failed", errorCode: "process_lost",
+      finishedAt: expect.any(Date) });
+    expect(await db.select().from(issues).where(eq(issues.id, issueId)))
+      .toMatchObject([{ executionRunId: null }]);
+    expect(await db.select().from(agentWakeupRequests).where(eq(agentWakeupRequests.id, wakeupRequestId)))
+      .toMatchObject([{ status: "failed" }]);
+    expect(mockTerminateLocalService).not.toHaveBeenCalled();
+    expect(await heartbeat.reapOrphanedRuns()).toEqual({ reaped: 0, runIds: [] });
+  });
+
+  it.each(["no_identity", "other_host", "new_launch", "remote_lease", "live_controller_lease", "resumable"] as const)(
+    "keeps a held run when its stop is not proven: %s", async condition => {
+      const { companyId, agentId, runId, issueId } = await seedHeldNativeRun(await exitedProcess());
+      const identity = and(eq(heartbeatRunEvents.runId, runId),
+        eq(heartbeatRunEvents.eventType, "native.process_identity_recorded"));
+      if (condition === "no_identity") await db.delete(heartbeatRunEvents).where(identity);
+      if (condition === "other_host") await db.update(heartbeatRunEvents)
+        .set({ payload: sql`${heartbeatRunEvents.payload} || '{"hostname":"other-host"}'::jsonb` }).where(identity);
+      if (condition === "new_launch") await db.insert(heartbeatRunEvents).values({ companyId, agentId, runId, seq: 900,
+        eventType: "native.process_start_requested", payload: {} });
+      if (condition === "remote_lease") await seedEnvironmentLeaseFixture({ companyId, runId, issueId, provider: "daytona" });
+      if (condition === "live_controller_lease") await db.update(nativeRunFinalizations)
+        .set({ leaseOwner: "other-controller", leaseExpiresAt: new Date(Date.now() + 60_000) })
+        .where(eq(nativeRunFinalizations.runId, runId));
+      if (condition === "resumable") await db.update(nativeRunFinalizations)
+        .set({ phase: "retryable_failure" }).where(eq(nativeRunFinalizations.runId, runId));
+      const heartbeat = heartbeatService(db);
+      expect(await heartbeat.reapOrphanedRuns()).toEqual({ reaped: 0, runIds: [] });
+      expect(await heartbeat.getRun(runId)).toMatchObject({ status: "running", finishedAt: null,
+        errorCode: "native_execution_ownership_unverified" });
+      expect(await db.select().from(issues).where(eq(issues.id, issueId))).toMatchObject([{ executionRunId: runId }]);
+    });
+
   it.each(["terminal_failure", "retryable_failure"])(
     "retains authentication-blocked ownership after restart with coordinator phase %s",
     async (coordinatorPhase) => {

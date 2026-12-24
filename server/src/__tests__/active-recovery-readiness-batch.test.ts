@@ -175,6 +175,38 @@ describeEmbeddedPostgres("reconcileActiveRecoveryActions readiness batching", ()
     return action!;
   }
 
+  // LYI-380: a held run, its own claimed wake and the wakes queued behind it are
+  // the stall itself. None of them restores the task.
+  it.each([
+    ["held run only", "held", "native_execution_ownership_unverified", "active"],
+    ["held authentication timeout", "held", "native_adopted_runner_authentication_timeout", "active"],
+    ["healthy run", "healthy", null, "resolved"],
+    ["new run beside the held one", "new_run", "native_execution_ownership_unverified", "resolved"],
+    ["queued wake beside the held run", "new_wake", "native_execution_ownership_unverified", "resolved"],
+  ] as const)("judges the path of a task with a %s", async (_label, scenario, errorCode, expected) => {
+    const { companyId, agentId } = await seedBase();
+    const issueId = randomUUID();
+    const runId = randomUUID();
+    await db.insert(issues).values({ id: issueId, companyId, title: "Held", status: "in_progress", assigneeAgentId: agentId });
+    await db.insert(heartbeatRuns).values({ id: runId, companyId, agentId, scopeKind: "issue", status: "running",
+      runtimeMode: "native", nativePhase: errorCode ? "terminal_failure" : "observed", errorCode, contextSnapshot: { issueId } });
+    await db.update(issues).set({ executionRunId: runId }).where(eq(issues.id, issueId));
+    await db.insert(agentWakeupRequests).values([
+      { companyId, agentId, source: "assignment", status: "claimed", runId, payload: { issueId } },
+      { companyId, agentId, source: "assignment", status: "claimed", runId, payload: { taskId: issueId } },
+      { companyId, agentId, source: "on_demand", status: "deferred_issue_execution", payload: { issueId } },
+      { companyId, agentId, source: "on_demand", status: "deferred_issue_execution", payload: { taskId: issueId } },
+    ]);
+    if (scenario === "new_run") await db.insert(heartbeatRuns).values({ companyId, agentId, scopeKind: "issue",
+      status: "queued", contextSnapshot: { issueId } });
+    if (scenario === "new_wake") await db.insert(agentWakeupRequests).values({ companyId, agentId, source: "on_demand",
+      status: "queued", payload: { issueId } });
+    const action = await seedActiveAction({ companyId, agentId, issueId, label: "held" });
+    await recoveryService(db, { enqueueWakeup: vi.fn().mockResolvedValue(true) }).reconcileActiveRecoveryActions({ companyId });
+    const [after] = await db.select().from(issueRecoveryActions).where(eq(issueRecoveryActions.id, action.id));
+    expect(after?.status).toBe(expected);
+  });
+
   it("batches readiness checks across active recovery actions into one indexed query", async () => {
     const { companyId, agentId } = await seedBase();
     const noiseIssueId = randomUUID();
