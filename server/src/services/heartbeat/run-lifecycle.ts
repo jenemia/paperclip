@@ -128,6 +128,8 @@ import {
 import {
   isNativeRunnerOwnershipHeld,
   nativeRunnerOwnershipNotHeldCondition,
+  provenStoppedNativeProcessCondition,
+  type ProvenStoppedNativeProcess,
 } from "../native-runtime/native-runner-ownership.js";
 import {
   type RunFailureReportOptions,
@@ -1265,6 +1267,9 @@ export function createHeartbeatLifecycle(db: Db, dependencies: HeartbeatLifecycl
        * (`lockNativeExecutionLeaseForReacquire`), so exactly one side wins.
        */
       onlyWhileNativeLeaseLapsed?: true;
+      /** Recovery proved this exact recorded process gone, so a terminal write
+       * may end a run held for unverified ownership. */
+      provenStoppedProcess?: ProvenStoppedNativeProcess;
     },
   ) {
     // fromStatuses can name a terminal status as its own source (for example,
@@ -1405,7 +1410,9 @@ export function createHeartbeatLifecycle(db: Db, dependencies: HeartbeatLifecycl
                 ...(cancellationCondition ? [cancellationCondition] : []),
                 ...(unstartedCancelCondition ? [unstartedCancelCondition] : []),
                 ...(isHeartbeatRunTerminalStatus(status)
-                  ? [nativeRunnerOwnershipNotHeldCondition()]
+                  ? [options?.provenStoppedProcess
+                      ? provenStoppedNativeProcessCondition(options.provenStoppedProcess)
+                      : nativeRunnerOwnershipNotHeldCondition()]
                   : []),
                 ...(options?.onlyWhileNativeLeaseLapsed
                   ? [sql`not exists (select 1 from ${nativeRunFinalizations}

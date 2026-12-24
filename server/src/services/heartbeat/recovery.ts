@@ -41,7 +41,7 @@ import {
   hasStopOnlyCleanup,
   settleStopOnlyCleanup,
 } from "../sandbox-stop-and-retain.js";
-import { discoverSettledNativeRunProcesses, inspectSettledNativeRunProcess, PROCESS_IDENTITY_RECORDED, PROCESS_START_REQUESTED, recordNativeLocalProcessStopInTransaction, retryPendingSettledNativeRunProcesses } from "../native-local-process-stop.js";
+import { discoverSettledNativeRunProcesses, inspectSettledNativeRunProcess, PROCESS_IDENTITY_RECORDED, PROCESS_START_REQUESTED, recordedLocalExecutionStopped, recordNativeLocalProcessStopInTransaction, retryPendingSettledNativeRunProcesses } from "../native-local-process-stop.js";
 import { portableTaskPreparationLeaseId } from "../plugin-task-ownership.js";
 import { retireInheritedRemoteRunnerIdentity } from "../native-runtime/native-inherited-runner-retry.js";
 import {
@@ -108,6 +108,7 @@ import { parseObject } from "../../adapters/utils.js";
 import {
   isNativeRunnerOwnershipHeld,
   NATIVE_OWNERSHIP_UNVERIFIED_ERROR_CODE,
+  type ProvenStoppedNativeProcess,
 } from "../native-runtime/native-runner-ownership.js";
 import { performance } from "node:perf_hooks";
 import { buildProcessLossDiagnostic } from "../process-loss-diagnostics.js";
@@ -197,7 +198,7 @@ export interface HeartbeatRecoveryDependencies extends Pick<HeartbeatRetryDepend
   }) => Promise<void>;
   setRunStatus: (runId: string, status: string, patch?: Partial<typeof heartbeatRuns.$inferInsert>) => Promise<HeartbeatRun | null>;
   setRunStatusFromLive: (runId: string, status: string, fromStatuses: string[], patch?: Partial<typeof heartbeatRuns.$inferInsert>,
-    failureReport?: undefined, cancellationCondition?: SQL, options?: { onlyWhileNativeLeaseLapsed?: true }) => Promise<{
+    failureReport?: undefined, cancellationCondition?: SQL, options?: { onlyWhileNativeLeaseLapsed?: true; provenStoppedProcess?: ProvenStoppedNativeProcess }) => Promise<{
     updated: boolean;
     run: HeartbeatRun | null;
   }>;
@@ -2160,6 +2161,17 @@ export function createHeartbeatRecovery(db: Db, dependencies: HeartbeatRecoveryD
     return leases.every(lease => lease.provider === "local");
   }
 
+  /** A held run ends only on proof that its recorded local process is gone. A
+   * missing, remote or foreign identity proves nothing and keeps the hold. */
+  async function heldNativeRunProcess(run: HeartbeatRun): Promise<"stopped" | "alive" | "unproven"> {
+    if (!run.processPid || !await nativeProcessIsLocal(run)) return "unproven";
+    if (isProcessAlive(run.processPid) || (run.processGroupId && isProcessGroupAlive(run.processGroupId))) return "alive";
+    if (!await recordedLocalExecutionStopped(db, run)) return "unproven";
+    // Also rule out another runner launched for this run under a new identity.
+    const { noLocalRunnerProcessForRun } = await import("../native-runtime/native-session-executor.js");
+    return await noLocalRunnerProcessForRun(run.id) ? "stopped" : "alive";
+  }
+
   async function markNativeOwnershipUnverified(
     run: typeof heartbeatRuns.$inferSelect,
     evidence: {
@@ -2660,6 +2672,7 @@ export function createHeartbeatRecovery(db: Db, dependencies: HeartbeatRecoveryD
       nativeControllerPid,
       nativeControllerProcessStartedAt,
       nativeControllerLeaseExpiresAt,
+      nativeResultId,
       nativeWorkspaceFinalizationPending,
     } of activeRuns) {
       if (run.runtimeMode === "native" && readNativeStartupCleanup(run)) continue;
@@ -2670,9 +2683,18 @@ export function createHeartbeatRecovery(db: Db, dependencies: HeartbeatRecoveryD
       if (remoteRecoveryRunIds.has(run.id)) continue;
       // Another live server is still preparing this run (see above).
       if (preparingOwnerAlive.has(run.id)) continue;
-      // Authentication timeout requires an explicit ownership resolution, not
-      // repeated reattachment or a process-gone guess on subsequent sweeps.
-      if (isNativeRunnerOwnershipHeld(run)) continue;
+      // A held run is never reattached, and a guess never ends it. It leaves the
+      // hold only when its settled coordinator has no live lease or saved result
+      // and its recorded process is proven gone; ordinary process loss follows.
+      const ownershipHeld = isNativeRunnerOwnershipHeld(run);
+      if (ownershipHeld) {
+        if (nativeCoordinatorPhase !== "terminal_failure" || nativeResultId
+          || (nativeControllerLeaseExpiresAt && nativeControllerLeaseExpiresAt > now)
+          || activeRunExecutions.has(run.id) || runningProcesses.has(run.id)) continue;
+        const heldProcess = await heldNativeRunProcess(run);
+        if (heldProcess === "alive") scope.onDeferredDeadline?.(Date.now() + 30_000);
+        if (heldProcess !== "stopped") continue;
+      }
       // The accepted result, not a missing provider process, owns this suffix.
       // The reconciler above either finishes it, records a bounded failure, or
       // preserves its explicit physical-copyback hold. Keep its source lease.
@@ -2819,7 +2841,7 @@ export function createHeartbeatRecovery(db: Db, dependencies: HeartbeatRecoveryD
       const legacyProcessProof = !nativeRun && (checksPersistedChildLiveness || run.processPid != null || run.processGroupId != null)
         ? await proveRunProcessGone(run, "legacy_run_process") : null;
       // Apply staleness threshold to avoid false positives
-      if (staleThresholdMs > 0 && !priorBootSetupExpired && !legacyControllerGone && legacyProcessProof?.verdict !== "gone") {
+      if (staleThresholdMs > 0 && !ownershipHeld && !priorBootSetupExpired && !legacyControllerGone && legacyProcessProof?.verdict !== "gone") {
         const refTime = run.updatedAt ? new Date(run.updatedAt).getTime() : 0;
         if (now.getTime() - refTime < staleThresholdMs) {
           scope.onDeferredDeadline?.(refTime + staleThresholdMs);
@@ -2995,6 +3017,11 @@ export function createHeartbeatRecovery(db: Db, dependencies: HeartbeatRecoveryD
             return result;
           })(),
         },
+        undefined,
+        undefined,
+        ownershipHeld ? { provenStoppedProcess: {
+          processPid: run.processPid, processGroupId: run.processGroupId, processStartedAt: run.processStartedAt,
+        } } : undefined,
       );
       if (!failureWrite.updated || !failureWrite.run) continue;
       // Counted by the release that removes the pre-#19871 fallback. It never

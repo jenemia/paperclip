@@ -13,6 +13,7 @@ import {
 } from "@paperclipai/db";
 import { parseIssueExecutionState } from "../issue-execution-policy.js";
 import { visibleIssueCondition } from "../issue-visibility.js";
+import { nativeRunnerOwnershipNotHeldCondition } from "../native-runtime/native-runner-ownership.js";
 
 const ACTIVE_RUN_STATUSES = ["queued", "running", "scheduled_retry"] as const;
 const ACTIVE_WAKEUP_STATUSES = ["queued", "deferred_issue_execution", "claimed"] as const;
@@ -140,6 +141,17 @@ export function resolveDispositionRepairDurableWaitingState(
   return { hasDurableWaitingPath: durablePathReason !== null, durablePathReason };
 }
 
+/** A run held with unverified ownership is the stall a recovery action reports,
+ * never a new path. Neither is the wake that run claimed, nor a wake deferred
+ * behind the execution lock it still holds. Reads the `held_runs` CTE. */
+const wakeIsNotStalledBehindHeldRun = sql`not exists (
+  select 1 from held_runs held
+  where held.company_id = ${agentWakeupRequests.companyId}
+    and (held.run_id = ${agentWakeupRequests.runId}
+      or (${agentWakeupRequests.status} = 'deferred_issue_execution'
+        and held.locked_issue_id = coalesce(${agentWakeupRequests.payload} ->> 'issueId', ${agentWakeupRequests.payload} ->> 'taskId')))
+)`;
+
 export async function readActiveRecoveryReadinessBatch(
   db: Db,
   targets: readonly ActiveRecoveryReadinessTarget[],
@@ -159,6 +171,14 @@ export async function readActiveRecoveryReadinessBatch(
       ${sql.param(issueIds)}::uuid[]
     ) as t(action_id, company_id, issue_id)
   ),
+  held_runs as materialized (
+    select ${heartbeatRuns.id} as run_id, ${heartbeatRuns.companyId} as company_id, ${issues.id}::text as locked_issue_id
+    from ${heartbeatRuns}
+    left join ${issues} on ${issues.companyId} = ${heartbeatRuns.companyId} and ${issues.executionRunId} = ${heartbeatRuns.id}
+    where ${heartbeatRuns.companyId} in (select distinct company_id from targets)
+      and ${heartbeatRuns.status} = 'running'
+      and not ${nativeRunnerOwnershipNotHeldCondition()}
+  ),
   null_issue_active_wakes as materialized (
     select
       ${agentWakeupRequests.companyId} as company_id,
@@ -169,6 +189,7 @@ export async function readActiveRecoveryReadinessBatch(
       and ${agentWakeupRequests.status} in (${ACTIVE_WAKEUP_STATUSES_SQL})
       and (${agentWakeupRequests.payload} ->> 'issueId') is null
       and (${agentWakeupRequests.payload} ->> 'taskId') is not null
+      and ${wakeIsNotStalledBehindHeldRun}
   )
   select
     target.action_id as "actionId",
@@ -211,6 +232,7 @@ export async function readActiveRecoveryReadinessBatch(
           and ${heartbeatRuns.status} in (${ACTIVE_RUN_STATUSES_SQL})
           and coalesce(${heartbeatRuns.contextSnapshot} ->> 'issueId', ${heartbeatRuns.contextSnapshot} ->> 'taskId') = target.issue_id::text
           and coalesce(${heartbeatRuns.contextSnapshot} ->> 'recoveryActionId', '') <> target.action_id::text
+          and ${nativeRunnerOwnershipNotHeldCondition()}
       )
       or exists (
         select 1 from ${agentWakeupRequests}
@@ -218,6 +240,7 @@ export async function readActiveRecoveryReadinessBatch(
           and ${agentWakeupRequests.status} in (${ACTIVE_WAKEUP_STATUSES_SQL})
           and (${agentWakeupRequests.payload} ->> 'issueId') = target.issue_id::text
           and coalesce(${agentWakeupRequests.payload} ->> 'recoveryActionId', '') <> target.action_id::text
+          and ${wakeIsNotStalledBehindHeldRun}
       )
       or exists (
         select 1 from null_issue_active_wakes wake
