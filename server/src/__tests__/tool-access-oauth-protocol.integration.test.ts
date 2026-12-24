@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -71,7 +71,13 @@ describe("tool OAuth over local HTTP", () => {
     { authMethod: "client_secret_basic", grantKind: "organization", scopeMode: "omitted_refresh" },
     { authMethod: "none", grantKind: "user", scopeMode: "omitted_initial" },
     { authMethod: "client_secret_basic", grantKind: "user", scopeMode: "explicit" },
-  ] as const)("approves a $grantKind $authMethod OAuth action after refresh and delayed review ($scopeMode)", async ({ authMethod, grantKind, scopeMode }) => {
+    { authMethod: "none", grantKind: "user", scopeMode: "explicit", browserHost: "paperclip.tail123.ts.net:3110" },
+  ] as const)("approves a $grantKind $authMethod OAuth action after refresh and delayed review ($scopeMode, host $browserHost)", async ({ authMethod, grantKind, scopeMode, ...route }) => {
+    // A private HTTPS address with no configured public URL. The sign-in start
+    // proves it with a browser Origin; the provider's callback GET cannot.
+    const browserHost = "browserHost" in route ? route.browserHost : null;
+    if (browserHost) for (const name of ["PAPERCLIP_AUTH_PUBLIC_BASE_URL", "BETTER_AUTH_URL", "BETTER_AUTH_BASE_URL",
+      "PAPERCLIP_PUBLIC_URL", "PAPERCLIP_MANAGED_RUNTIME_PUBLIC_URL"]) vi.stubEnv(name, "");
     const userId = `oauth-user-${randomUUID()}`;
     const [company] = await db.insert(companies).values({
       name: "OAuth protocol fixture", issuePrefix: `O${randomUUID().slice(0, 5)}`,
@@ -161,6 +167,7 @@ describe("tool OAuth over local HTTP", () => {
       app.use(errorHandler);
 
       const connected = await request(app).post(`/api/companies/${company.id}/tools/apps/connect`)
+        .set(browserHost ? { Host: browserHost, Origin: `https://${browserHost}` } : {})
         .send({ link: `${origin}/mcp`, name: "Local OAuth", grantKind }).expect(201);
       const authorization = new URL(connected.body.auth.startUrl);
       expect(authorization.origin).toBe(origin);
@@ -171,7 +178,23 @@ describe("tool OAuth over local HTTP", () => {
       const [pending] = await db.select().from(toolOauthStates).where(eq(toolOauthStates.state, state));
       expect(pending.companyId).toBe(company.id);
 
+      if (browserHost) {
+        // Only the exact address this sign-in started from may complete it, and
+        // a refused address must leave the sign-in and its code unspent.
+        for (const headers of [
+          { Host: "other.tail123.ts.net:3110" },
+          { Host: "paperclip.tail123.ts.net" },
+          { Host: browserHost, "X-Forwarded-Host": "evil.example" },
+        ]) {
+          const refused = await request(app).get("/api/tools/oauth/callback").set(headers)
+            .query({ state, code: "fixture-code", iss: origin }).expect(422);
+          expect(refused.body.code).toBe("oauth_redirect_origin_unsupported");
+        }
+        expect(calls.some((call) => call.path === "/token")).toBe(false);
+      }
+
       const completed = await request(app).get("/api/tools/oauth/callback")
+        .set(browserHost ? { Host: browserHost } : {})
         .query({ state, code: "fixture-code", iss: origin }).expect(200);
       expect(completed.body.catalog).toEqual([expect.objectContaining({ toolName: "create_fixture", riskLevel: "write" })]);
       if (grantKind === "user") {
@@ -192,7 +215,11 @@ describe("tool OAuth over local HTTP", () => {
       const tokenCall = calls.find((call) => call.path === "/token")!;
       const tokenBody = new URLSearchParams(tokenCall.body);
       expect(tokenBody.get("code")).toBe("fixture-code");
-      expect(tokenBody.get("code_verifier")).toBe(pending.codeVerifier);
+      expect(createHash("sha256").update(tokenBody.get("code_verifier")!).digest("base64url"))
+        .toBe(authorization.searchParams.get("code_challenge"));
+      expect(pending.codeVerifier).toContain(tokenBody.get("code_verifier"));
+      expect(tokenBody.get("redirect_uri")).toBe(authorization.searchParams.get("redirect_uri"));
+      if (browserHost) expect(tokenBody.get("redirect_uri")).toBe(`https://${browserHost}/api/tools/oauth/callback`);
       expect(tokenBody.get("resource")).toBe(`${origin}/mcp`);
       expect(tokenCall.authorization).toBe(authMethod === "client_secret_basic"
         ? `Basic ${Buffer.from("fixture-client:fixture-secret").toString("base64")}` : undefined);
@@ -371,6 +398,7 @@ describe("tool OAuth over local HTTP", () => {
       for (const execution of executions) expect(JSON.parse(execution.body).params.arguments.sharingPolicy)
         .toEqual({ mode: "domain", domain: "paperclip.ing" });
     } finally {
+      if (browserHost) vi.stubEnv("PAPERCLIP_PUBLIC_URL", "http://127.0.0.1:3100");
       provider.closeAllConnections();
       await new Promise<void>((resolve, reject) => provider.close((error) => error ? reject(error) : resolve()));
     }

@@ -7,6 +7,7 @@ import { connectionIntentPayloadSchema } from "@paperclipai/shared";
 import { badRequest, forbidden } from "../../../errors.js";
 
 import { actorBinding } from "../actor.js";
+import { decodeOAuthStateCodeVerifier } from "./relay-state.js";
 
 function oauthActorType(value: string | null): ActorInfo["actorType"] | null {
   return value === "agent" ||
@@ -61,11 +62,19 @@ export function createOAuthStateStore(db: Db) {
         returnTo: toolOauthStates.returnTo,
         issueId: toolOauthStates.issueId,
         interactionId: toolOauthStates.interactionId,
+        codeVerifier: toolOauthStates.codeVerifier,
       })
       .from(toolOauthStates)
       .where(eq(toolOauthStates.state, state))
       .limit(1);
-    return row ?? null;
+    if (!row) return null;
+    const { codeVerifier, ...pending } = row;
+    const decoded = decodeOAuthStateCodeVerifier(codeVerifier);
+    return {
+      ...pending,
+      // Only a direct sign-in returns to this instance's own callback address.
+      directRedirectUri: decoded.mode === "direct" ? decoded.redirectUri ?? null : null,
+    };
   }
 
   /** Bind a callback to its initiating actor without consuming retryable state. */

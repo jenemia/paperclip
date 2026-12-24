@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+const DIRECT_CODE_VERIFIER_PREFIX = "paperclip-direct-oauth:";
 const RELAY_CODE_VERIFIER_PREFIX = "paperclip-cloud-oauth-relay:";
 const CLOUD_CONNECTOR_CODE_VERIFIER_LEGACY = "paperclip-cloud-connector";
 const CLOUD_CONNECTOR_CODE_VERIFIER_PREFIX = "paperclip-cloud-connector:";
@@ -12,13 +13,19 @@ const relayedOAuthCodeVerifierPayloadSchema = z.object({
   brokerId: z.string().min(1).optional(),
 }).strict();
 
+const directOAuthCodeVerifierPayloadSchema = z.object({
+  v: z.literal(1),
+  codeVerifier: z.string().min(1),
+  redirectUri: z.string().url(),
+}).strict();
+
 const cloudConnectorCodeVerifierPayloadSchema = z.object({
   v: z.literal(1),
   brokerId: z.string().min(1),
 }).strict();
 
 export type DecodedOAuthStateCodeVerifier =
-  | { mode: "direct"; codeVerifier: string }
+  | { mode: "direct"; codeVerifier: string; redirectUri?: string }
   | { mode: "cloud_relay"; codeVerifier: string; redirectUri: string; brokerId?: string }
   | { mode: "non_direct" };
 
@@ -66,10 +73,38 @@ export function encodeRelayedOAuthCodeVerifier(input: {
   return `${RELAY_CODE_VERIFIER_PREFIX}${JSON.stringify(payload)}`;
 }
 
+/**
+ * Keeps the exact redirect URI a direct sign-in was started with next to its
+ * PKCE verifier. The provider's callback GET carries no browser Origin, so this
+ * is the only record of an address that was proven by the initiating request.
+ */
+export function encodeDirectOAuthCodeVerifier(input: {
+  codeVerifier: string;
+  redirectUri: string;
+}): string {
+  const payload = directOAuthCodeVerifierPayloadSchema.parse({ v: 1, ...input });
+  return `${DIRECT_CODE_VERIFIER_PREFIX}${JSON.stringify(payload)}`;
+}
+
 export function decodeOAuthStateCodeVerifier(raw: string): DecodedOAuthStateCodeVerifier {
   if (NON_DIRECT_FLOW_MARKERS.has(raw) || raw.startsWith(CLOUD_CONNECTOR_CODE_VERIFIER_PREFIX)) {
     return { mode: "non_direct" };
   }
+  if (raw.startsWith(DIRECT_CODE_VERIFIER_PREFIX)) {
+    try {
+      const parsed = directOAuthCodeVerifierPayloadSchema.safeParse(
+        JSON.parse(raw.slice(DIRECT_CODE_VERIFIER_PREFIX.length)),
+      );
+      if (parsed.success) {
+        const { codeVerifier, redirectUri } = parsed.data;
+        return { mode: "direct", codeVerifier, redirectUri };
+      }
+    } catch {
+      // Corrupt direct markers fail closed.
+    }
+    return { mode: "non_direct" };
+  }
+  // States saved before the redirect URI was recorded hold the bare verifier.
   if (!raw.startsWith(RELAY_CODE_VERIFIER_PREFIX)) {
     return { mode: "direct", codeVerifier: raw };
   }
