@@ -4319,7 +4319,9 @@ function lowTrustBoundaryIssueCondition(
 }
 
 const BLOCKER_ATTENTION_OPEN_RECOVERY_TERMINAL_STATUSES = ["done", "cancelled"];
-export const BLOCKER_ATTENTION_MAX_DEPTH = 8;
+// Longest blocker chain that is followed. A chain cut off here reads as needing
+// attention even when live work sits at its end, so it must exceed real plans.
+export const BLOCKER_ATTENTION_MAX_DEPTH = 64;
 export const BLOCKER_ATTENTION_MAX_NODES = 2000;
 const BLOCKER_ATTENTION_INVOKABLE_AGENT_STATUSES = new Set([
   "active",
@@ -4892,19 +4894,20 @@ async function terminalExplicitBlockersByRoot(
     frontier = [...nextFrontier];
   }
 
+  // `visited` is shared by the whole walk of one root, so shared blockers are
+  // expanded once instead of once per path.
   const collectTerminal = (
     issueId: string,
-    seen: Set<string>,
+    visited: Set<string>,
   ): IssueRelationIssueSummary[] => {
-    if (seen.has(issueId)) return [];
+    if (visited.has(issueId)) return [];
     const node = nodesById.get(issueId);
     if (!node || node.status === "done") return [];
-    const nextSeen = new Set(seen);
-    nextSeen.add(issueId);
+    visited.add(issueId);
     const downstreamIds = edgesByIssueId.get(issueId) ?? [];
     if (downstreamIds.length === 0) return [node];
     return downstreamIds.flatMap((downstreamId) =>
-      collectTerminal(downstreamId, nextSeen),
+      collectTerminal(downstreamId, visited),
     );
   };
 
@@ -4940,10 +4943,12 @@ type RecursiveBlockerGraphEdgeRow = IssueBlockerAttentionQueryRow & {
 
 /**
  * Single-round-trip `WITH RECURSIVE` traversal of the bounded blocker graph
- * (explicit `blocks` relations + open non-hidden child tasks up to
- * `BLOCKER_ATTENTION_MAX_DEPTH`), evaluating `pendingFinalizeBlockerCondition`
+ * (explicit `blocks` relations + open non-hidden child tasks), evaluating `pendingFinalizeBlockerCondition`
  * in Postgres for `done` workspace blockers so already-finalized blockers are
  * never sent over the wire or expanded.
+ *
+ * The walk visits each node once, so cycles end it and long chains stay linear.
+ * The caller applies `BLOCKER_ATTENTION_MAX_DEPTH` per root.
  *
  * Bounds both `bounded_walk` (to `remainingNodeBudget + 1`, never > 2,001 rows)
  * and `raw_edges` (to `maxEdges + 1` = 4,001 rows) BEFORE deduplication/sorting,
@@ -4960,10 +4965,9 @@ async function readBlockerGraphSingleQuery(
   const baseNodeCount = existingNodeIds ? existingNodeIds.size : rootIds.length;
   if (rootIds.length === 0 || baseNodeCount >= BLOCKER_ATTENTION_MAX_NODES) return null;
   const maxEdges = BLOCKER_ATTENTION_MAX_NODES * 2;
-  // Cap `(node_id, depth)` rows strictly to the remaining node budget plus
+  // Cap walked nodes strictly to the remaining node budget plus
   // `rootIds.length` (at most `BLOCKER_ATTENTION_MAX_NODES + 1` = 2,001 rows)
-  // so dense or cyclic graphs bail out quickly into the canonical fallback
-  // instead of re-expanding nodes across all 8 depths.
+  // so oversized graphs bail out quickly into the canonical fallback.
   const remainingNodes = BLOCKER_ATTENTION_MAX_NODES - baseNodeCount;
   const walkRowCap = Math.min(BLOCKER_ATTENTION_MAX_NODES, rootIds.length + remainingNodes) + 1;
   const rows = await dbOrTx.execute<RecursiveBlockerGraphEdgeRow>(sql`
@@ -4971,10 +4975,10 @@ async function readBlockerGraphSingleQuery(
     admitted_roots(id) as (
       select unnest(${sql.param(rootIds)}::uuid[])
     ),
-    walk(node_id, depth) as (
-      select id, 0 as depth from admitted_roots
+    walk(node_id) as (
+      select id from admitted_roots
       union
-      select next_edge.blocker_id, w.depth + 1
+      select next_edge.blocker_id
       from walk w
       cross join lateral (
         select blocker_id
@@ -5032,10 +5036,9 @@ async function readBlockerGraphSingleQuery(
         ) step_edges
         limit ${sql.raw(String(walkRowCap))}
       ) next_edge
-      where w.depth < ${sql.raw(String(BLOCKER_ATTENTION_MAX_DEPTH))}
     ),
     bounded_walk as materialized (
-      select node_id, depth
+      select node_id
       from walk
       limit ${sql.raw(String(walkRowCap))}
     ),
@@ -5044,15 +5047,9 @@ async function readBlockerGraphSingleQuery(
       from bounded_walk
     ),
     reachable_nodes as materialized (
-      select distinct bw.node_id
+      select bw.node_id
       from bounded_walk bw
       where not (select capped from walk_status)
-    ),
-    expandable_nodes as materialized (
-      select distinct bw.node_id
-      from bounded_walk bw
-      where bw.depth < ${sql.raw(String(BLOCKER_ATTENTION_MAX_DEPTH))}
-        and not (select capped from walk_status)
     ),
     bounded_raw_edges as materialized (
       select *
@@ -5072,7 +5069,7 @@ async function readBlockerGraphSingleQuery(
           bi.assignee_user_id as "assigneeUserId",
           (bi.status = 'done') as "pendingFinalize",
           0 as "edgeKind"
-        from expandable_nodes en
+        from reachable_nodes en
         inner join ${issueRelations} ir
           on ir.company_id = ${companyId}::uuid
           and ir.type = 'blocks'
@@ -5100,7 +5097,7 @@ async function readBlockerGraphSingleQuery(
           child.assignee_user_id as "assigneeUserId",
           false as "pendingFinalize",
           1 as "edgeKind"
-        from expandable_nodes en
+        from reachable_nodes en
         inner join ${issues} child
           on child.company_id = ${companyId}::uuid
           and child.parent_id = en.node_id
@@ -5961,10 +5958,26 @@ async function readIssueBlockerAttentionBatch(
     sampleStalledBlockerIdentifier: string | null;
     terminalBlockerIssueId?: string | null;
   };
+  // `memo` holds one root's results, so a blocker shared by many paths is
+  // classified once. Every node on a cycle is uncovered whichever way the walk
+  // enters it, so reusing its result cannot change the root's state.
   const classifyPath = (
     nodeId: string,
     seen: Set<string>,
     truncated: boolean,
+    memo: Map<string, PathClassification>,
+  ): PathClassification => {
+    const known = seen.has(nodeId) ? undefined : memo.get(nodeId);
+    if (known) return known;
+    const result = classifyPathNode(nodeId, seen, truncated, memo);
+    if (!seen.has(nodeId)) memo.set(nodeId, result);
+    return result;
+  };
+  const classifyPathNode = (
+    nodeId: string,
+    seen: Set<string>,
+    truncated: boolean,
+    memo: Map<string, PathClassification>,
   ): PathClassification => {
     const sample = blockerSampleIdentifier(nodesById.get(nodeId));
     if (truncated || seen.has(nodeId)) {
@@ -6069,7 +6082,7 @@ async function readIssueBlockerAttentionBatch(
       const nextSeen = new Set(seen);
       nextSeen.add(nodeId);
       const classified = downstream.map((edge) =>
-        classifyPath(edge.blockerIssueId, nextSeen, truncated),
+        classifyPath(edge.blockerIssueId, nextSeen, truncated, memo),
       );
       const stalledChild = classified.find(
         (result) => result.stalled || result.sampleStalledBlockerIdentifier,
@@ -6143,16 +6156,17 @@ async function readIssueBlockerAttentionBatch(
       const node = observedNodes.get(id);
       return node?.companyId === companyId && nodeHasLiveWork(node);
     });
-  const pathHasLiveWork = (nodeId: string, seen: Set<string>, traversal: Traversal): boolean => {
-    if (seen.has(nodeId) || !traversal.nodes.has(nodeId)) return false;
+  // `visited` is shared by the whole walk of one root: a second arrival cannot
+  // find live work that the first one missed.
+  const pathHasLiveWork = (nodeId: string, visited: Set<string>, traversal: Traversal): boolean => {
+    if (visited.has(nodeId) || !traversal.nodes.has(nodeId)) return false;
     const node = nodesById.get(nodeId);
     if (!node || node.companyId !== companyId) return false;
     if (nodeHasLiveWork(node)) return true;
 
     if (!traversal.expanded.has(nodeId)) return false;
     if (observedChildHasLiveWork(nodeId)) return true;
-    const nextSeen = new Set(seen);
-    nextSeen.add(nodeId);
+    visited.add(nodeId);
     return (edgesByIssueId.get(node.id) ?? []).some((edge) => {
       const blocker = nodesById.get(edge.blockerIssueId);
       if (
@@ -6160,7 +6174,7 @@ async function readIssueBlockerAttentionBatch(
         !pendingFinalizeBlockerIssueIds.has(edge.blockerIssueId)
       )
         return false;
-      return pathHasLiveWork(edge.blockerIssueId, nextSeen, traversal);
+      return pathHasLiveWork(edge.blockerIssueId, visited, traversal);
     });
   };
 
@@ -6201,9 +6215,10 @@ async function readIssueBlockerAttentionBatch(
       continue;
     }
 
+    const classificationMemo = new Map<string, PathClassification>();
     const classified = topLevelEdges.map((edge) => ({
       edge,
-      result: classifyPath(edge.blockerIssueId, new Set([root.id]), traversal.truncated),
+      result: classifyPath(edge.blockerIssueId, new Set([root.id]), traversal.truncated, classificationMemo),
     }));
     const coveredBlockerCount = classified.filter(
       (entry) => entry.result.covered,
@@ -6264,6 +6279,7 @@ async function readIssueBlockerAttentionBatch(
         : "active_dependency";
     }
 
+    const visitedForLiveWork = new Set([root.id]);
     attentionMap.set(
       root.id,
       createIssueBlockerAttention({
@@ -6286,7 +6302,7 @@ async function readIssueBlockerAttentionBatch(
           sampleStalledFromChain ??
           null,
         blockingTreeLive: observedChildHasLiveWork(root.id) || topLevelEdges.some((edge) =>
-          pathHasLiveWork(edge.blockerIssueId, new Set([root.id]), traversal),
+          pathHasLiveWork(edge.blockerIssueId, visitedForLiveWork, traversal),
         ),
         directBlockerIssueId: sampleEntry?.edge.blockerIssueId ?? null,
         terminalBlockerIssueId,

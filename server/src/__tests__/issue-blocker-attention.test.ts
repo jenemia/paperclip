@@ -22,7 +22,7 @@ import {
   startEmbeddedPostgresTestDatabase,
 } from "./helpers/embedded-postgres.js";
 import type { Issue } from "@paperclipai/shared";
-import { issueService } from "../services/issues.js";
+import { BLOCKER_ATTENTION_MAX_DEPTH, BLOCKER_ATTENTION_MAX_NODES, issueService } from "../services/issues.js";
 import { buildIssueGraphLivenessIncidentKey } from "../services/recovery/origins.js";
 
 import { resolveExternalTestDatabaseUrl } from "./helpers/external-test-database.js";
@@ -1713,7 +1713,78 @@ describeEmbeddedPostgres("issue blocker attention", () => {
     expect(workspaceOpQueries).toHaveLength(1);
   });
 
-  it("matches canonical depth-by-depth BFS with 1 single SQL query across multi-depth chains, diamonds, cycles, done workspace blockers, and depth>8 truncation", async () => {
+  async function insertBlockerLayers(input: {
+    companyId: string;
+    agentId: string;
+    prefix: string;
+    layers: number;
+    width: number;
+    leafStatus: string;
+  }) {
+    const layers = Array.from({ length: input.layers }, (_, depth) =>
+      Array.from({ length: depth === 0 || depth === input.layers - 1 ? 1 : input.width }, (_, index) => ({
+        id: randomUUID(),
+        companyId: input.companyId,
+        identifier: `${input.prefix}-${depth}-${index}`,
+        title: `Layer ${depth} node ${index}`,
+        status: depth === input.layers - 1 ? input.leafStatus : "blocked",
+        assigneeAgentId: input.agentId,
+      })));
+    await db.insert(issues).values(layers.flat());
+    await db.insert(issueRelations).values(layers.slice(1).flatMap((blockers, depth) =>
+      blockers.flatMap((blocker) => layers[depth]!.map((blocked) => ({
+        companyId: input.companyId, issueId: blocker.id, relatedIssueId: blocked.id, type: "blocks" as const,
+      })))));
+    return { root: layers[0]![0]!, leaf: layers.at(-1)![0]! };
+  }
+
+  it("covers a task queued behind a long chain that ends in live work", async () => {
+    const { companyId, agentId } = await createCompany("LNG");
+    const { root, leaf } = await insertBlockerLayers({
+      companyId, agentId, prefix: "LNG", layers: 14, width: 1, leafStatus: "in_progress",
+    });
+    const [run] = await db.insert(heartbeatRuns)
+      .values({ companyId, agentId, invocationSource: "assignment", status: "running" }).returning();
+    await db.update(issues).set({ executionRunId: run!.id }).where(eq(issues.id, leaf.id));
+
+    const input = [{ ...root, parentId: null, assigneeUserId: null }];
+    for (const options of [{}, { disableRecursiveFastPath: true }]) {
+      const { attention } = await svc.listBlockerAttentionBatch(companyId, input, db, options);
+      expect(attention.get(root.id)).toMatchObject({
+        state: "covered",
+        reason: "active_dependency",
+        blockingTreeLive: true,
+        sampleBlockerIdentifier: leaf.identifier,
+        terminalBlockerIssueId: leaf.id,
+      });
+    }
+
+    const relations = await svc.getRelationSummaries(root.id);
+    expect(relations.blockedBy[0]?.terminalBlockers?.map((blocker) => blocker.id)).toEqual([leaf.id]);
+  });
+
+  it("points a long, densely connected idle chain at its one stuck blocker", async () => {
+    const { companyId, agentId } = await createCompany("DNS");
+    // 6^12 distinct paths: only finishes when each blocker is classified once.
+    const { root, leaf } = await insertBlockerLayers({
+      companyId, agentId, prefix: "DNS", layers: 14, width: 6, leafStatus: "todo",
+    });
+
+    const { attention } = await svc.listBlockerAttentionBatch(
+      companyId, [{ ...root, parentId: null, assigneeUserId: null }], db,
+    );
+    expect(attention.get(root.id)).toMatchObject({
+      state: "needs_attention",
+      blockingTreeLive: false,
+      sampleBlockerIdentifier: leaf.identifier,
+      terminalBlockerIssueId: leaf.id,
+    });
+
+    const relations = await svc.getRelationSummaries(root.id);
+    expect(relations.blockedBy[0]?.terminalBlockers?.map((blocker) => blocker.id)).toEqual([leaf.id]);
+  });
+
+  it("matches canonical depth-by-depth BFS with 1 single SQL query across multi-depth chains, diamonds, cycles, done workspace blockers, and depth-limit truncation", async () => {
     const { companyId, agentId } = await createCompany("PAR");
     const svc = issueService(db);
 
@@ -1795,18 +1866,23 @@ describeEmbeddedPostgres("issue blocker attention", () => {
       },
     ]);
 
-    // 2. Depth > 8 chain (must mark truncated identically to canonical BFS)
+    // 2. Chain past the depth limit (must mark truncated identically to canonical BFS)
     const deepChainIds: string[] = [];
-    for (let depth = 0; depth <= 9; depth += 1) {
+    const deepLeaf = BLOCKER_ATTENTION_MAX_DEPTH + 1;
+    const [deepRun] = await db
+      .insert(heartbeatRuns)
+      .values({ companyId, agentId, invocationSource: "assignment", status: "running" })
+      .returning();
+    for (let depth = 0; depth <= deepLeaf; depth += 1) {
       const id = await insertIssue({
         companyId,
         identifier: `PAR-DEEP-${depth}`,
         title: `Deep node ${depth}`,
-        status: depth === 9 ? "in_progress" : "blocked",
+        status: depth === deepLeaf ? "in_progress" : "blocked",
         assigneeAgentId: agentId,
       });
-      if (depth === 9) {
-        await db.update(issues).set({ executionRunId: liveRun!.id }).where(eq(issues.id, id));
+      if (depth === deepLeaf) {
+        await db.update(issues).set({ executionRunId: deepRun!.id }).where(eq(issues.id, id));
       }
       deepChainIds.push(id);
     }
@@ -1826,7 +1902,10 @@ describeEmbeddedPostgres("issue blocker attention", () => {
       { id: deepChainIds[0]!, companyId, parentId: null, identifier: "PAR-DEEP-0", title: "Deep node 0", status: "blocked", executionRunId: null, assigneeAgentId: agentId, assigneeUserId: null },
     ];
     const preloaded = {
-      activeRuns: [{ id: liveRun!.id, companyId, issueId: sharedLeafId, agentId, status: "running", createdAt: t0 }],
+      activeRuns: [
+        { id: liveRun!.id, companyId, issueId: sharedLeafId, agentId, status: "running", createdAt: t0 },
+        { id: deepRun!.id, companyId, issueId: deepChainIds[deepLeaf]!, agentId, status: "running", createdAt: t0 },
+      ],
       activeWakes: [],
       pendingInteractions: [],
       pendingOrRevisionApprovals: [],
@@ -1860,8 +1939,9 @@ describeEmbeddedPostgres("issue blocker attention", () => {
       expect(fast.res.attention.get(root.id)).toEqual(canonical.res.attention.get(root.id));
     }
     expect(fast.res.deferredRootIds).toEqual(canonical.res.deferredRootIds);
-    expect(fast.res.nodeCount).toBe(canonical.res.nodeCount);
-    expect(fast.res.edgeCount).toBe(canonical.res.edgeCount);
+    // The single query also reads the leaf just past the depth limit.
+    expect(fast.res.nodeCount).toBe(canonical.res.nodeCount + 1);
+    expect(fast.res.edgeCount).toBe(canonical.res.edgeCount + 1);
 
     // Dramatic query-count reduction: 1 single SQL query vs 10+ serial BFS + finalize queries!
     expect(fast.sqls).toHaveLength(1);
@@ -1880,13 +1960,13 @@ describeEmbeddedPostgres("issue blocker attention", () => {
       expect(cappedFallback.res.attention.get(root.id)).toEqual(canonical.res.attention.get(root.id));
     }
 
-    // Densely-connected cyclic graph exceeding `walkRowCap` (2,001 `(node_id, depth)` rows):
+    // Cyclic graph exceeding `walkRowCap` (2,001 nodes):
     // `preloadBlockerAttentionGraph` caps early and returns `{ status: "capped" }`, and
     // handing that result to `listBlockerAttentionBatch` skips re-running `with recursive`.
     const denseRootId = await insertIssue({
       companyId, identifier: "PAR-DENSE-ROOT", title: "Dense cyclic root", status: "blocked", assigneeAgentId: agentId,
     });
-    const ringSize = 270;
+    const ringSize = BLOCKER_ATTENTION_MAX_NODES + 1;
     const ringIds = Array.from({ length: ringSize }, () => randomUUID());
     await db.insert(issues).values(
       ringIds.map((id, idx) => ({
