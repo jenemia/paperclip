@@ -9,6 +9,7 @@ import { Download, ExternalLink, FileText, Maximize2, Paperclip, Trash2 } from "
 import { Button } from "@/components/ui/button";
 import { FoldCurtain } from "./FoldCurtain";
 import { MarkdownBody } from "./MarkdownBody";
+import { AudioAttachmentPlayer } from "./AudioAttachmentPlayer";
 import { OutputFileTile } from "./issue-output/OutputFileTile";
 import { OutputVideoPlayer } from "./issue-output/OutputVideoPlayer";
 import { formatBytes } from "@/lib/issue-output";
@@ -16,6 +17,7 @@ import {
   attachmentDownloadPath,
   attachmentFilename,
   attachmentOpenPath,
+  isAudioAttachment,
   isImageAttachment,
   isMarkdownAttachment,
   isVideoAttachment,
@@ -221,6 +223,7 @@ function GenericAttachmentRow({
           Attachment · {attachment.contentType} · {formatBytes(attachment.byteSize)}
         </p>
       </div>
+      {isAudioAttachment(attachment) ? <AudioAttachmentPlayer src={attachment.contentPath} name={filename} /> : null}
       <AttachmentActions attachment={attachment} onDelete={onDelete} deletePending={deletePending} />
     </Card>
   );

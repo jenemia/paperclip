@@ -13,6 +13,9 @@ it("shows a covered blocked task as waiting and a stuck one as blocked", () => {
     ["Blocked · covered by 3 active dependencies", "대기 중 · 앞 작업 3개를 기다리는 중"],
     ["Blocked · waiting on 3 active sub-tasks", "대기 중 · 하위 작업 3개를 기다리는 중"],
     ["Blocked", "차단됨"],
+    ["Play cry.mp3", "cry.mp3 재생"],
+    ["Pause cry.mp3", "cry.mp3 일시 중지"],
+    ["Play the game", "Play the game"],
   ];
   for (const [english] of texts) {
     const span = document.body.appendChild(document.createElement("span"));

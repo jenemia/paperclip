@@ -74,6 +74,9 @@ const PATTERNS: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
   [/^Blocked · (?:covered by active dependency|waiting on active sub-task) ([A-Z][A-Z0-9]*-\d+)$/, (m) => `대기 중 · ${m[1]} 완료를 기다리는 중`],
   [/^Blocked · covered by (\d+) active dependencies$/, (m) => `대기 중 · 앞 작업 ${m[1]}개를 기다리는 중`],
   [/^Blocked · waiting on (\d+) active sub-tasks$/, (m) => `대기 중 · 하위 작업 ${m[1]}개를 기다리는 중`],
+  // Audio attachment controls name their file.
+  [/^Play (.+\.(?:mp3|m4a|ogg|wav|webm|aac|flac))$/i, (m) => `${m[1]} 재생`],
+  [/^Pause (.+\.(?:mp3|m4a|ogg|wav|webm|aac|flac))$/i, (m) => `${m[1]} 일시 중지`],
   [/^(\d+)m ago$/, (m) => `${m[1]}분 전`],
   [/^(\d+)h ago$/, (m) => `${m[1]}시간 전`],
   [/^(\d+)d ago$/, (m) => `${m[1]}일 전`],

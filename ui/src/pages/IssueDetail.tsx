@@ -30,6 +30,7 @@ import { WorkspaceRetryControl } from "../components/WorkspaceRetryButton";
 import { isLockedIssueStub, LockedIssueChip } from "@/components/LockedIssueChip";
 import { canManageIssuePrivacy } from "../lib/issuePrivacy";
 import { TextAttachmentContext } from "../context/TextAttachmentContext";
+import { AudioAttachmentsContext } from "../context/AudioAttachmentsContext";
 import { TaskRecordPanelContext } from "../context/TaskRecordPanelContext";
 import { TaskPanelPeekContext, type TaskPanelPeek, type TaskPanelPeekTarget } from "../context/TaskPanelPeekContext";
 import { useTaskPluginPanels, taskPluginPanelActivationKey, taskPluginPanelId } from "@/hooks/useTaskPluginPanels";
@@ -284,7 +285,7 @@ import type { TaskChatIssueBrief } from "../components/task-chat/TaskChatDescrip
 import { useClassicTaskInterfaceEnabled } from "../hooks/useClassicTaskInterfaceEnabled";
 import { useStreamlinedUiEnabled } from "../hooks/useStreamlinedUiEnabled";
 import { workModeMetaFor } from "../lib/work-mode-meta";
-import { isImageAttachment, isVideoAttachment } from "../lib/issue-attachments";
+import { attachmentFilename, isAudioAttachment, isImageAttachment, isVideoAttachment } from "../lib/issue-attachments";
 import {
   getIssueOutputs,
   getPromotedOutputAttachmentIds,
@@ -6943,6 +6944,11 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
     return items;
   }, [attachments, workProducts]);
 
+  const audioAttachments = useMemo(
+    () => new Map((attachments ?? []).filter(isAudioAttachment).map((item) => [item.id, attachmentFilename(item)])),
+    [attachments],
+  );
+
   const openIssueGallery = useCallback(
     (src: string) => {
       // Match content and preview URLs in either relative or absolute form.
@@ -7079,7 +7085,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
     };
     if (taskChatShellEnabled) {
       openPanel(
-        <IssueGalleryContext.Provider value={openIssueGallery}>
+        <IssueGalleryContext.Provider value={openIssueGallery}><AudioAttachmentsContext.Provider value={audioAttachments}>
           <Suspense fallback={null}>
           <LazyTaskSidePanel
             documentEditor={taskDocumentEditor}
@@ -7109,16 +7115,16 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
             onArtifactsOpened={handleArtifactsOpened}
           />
           </Suspense>
-        </IssueGalleryContext.Provider>,
+        </AudioAttachmentsContext.Provider></IssueGalleryContext.Provider>,
         { contentMode: "full-bleed" },
       );
     } else {
       openPanel(
-        <IssueGalleryContext.Provider value={openIssueGallery}>
+        <IssueGalleryContext.Provider value={openIssueGallery}><AudioAttachmentsContext.Provider value={audioAttachments}>
           <Suspense fallback={null}>
             <LazyIssueProperties {...sharedProps} />
           </Suspense>
-        </IssueGalleryContext.Provider>,
+        </AudioAttachmentsContext.Provider></IssueGalleryContext.Provider>,
       );
     }
     return () => closePanel();
@@ -7137,6 +7143,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
     handleBrowserOpened,
     closePanel,
     openIssueGallery,
+    audioAttachments,
     handleIssuePropertiesUpdate,
     focusExecutionStageDecision,
     issuePanelKey,
@@ -9129,7 +9136,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
         isUnreadForMe={chatIsUnreadForMe}
         initialLastReadAt={chatInitialLastReadAt}
       >
-      <TaskPanelPeekContext.Provider value={pageTaskPeek}><TaskRecordPanelContext.Provider value={taskChatShellEnabled ? handleOpenRecordInPanel : null}><TextAttachmentContext.Provider value={taskChatShellEnabled ? handleOpenTextAttachment : null}><IssueGalleryContext.Provider value={openIssueGallery}>
+      <TaskPanelPeekContext.Provider value={pageTaskPeek}><TaskRecordPanelContext.Provider value={taskChatShellEnabled ? handleOpenRecordInPanel : null}><TextAttachmentContext.Provider value={taskChatShellEnabled ? handleOpenTextAttachment : null}><IssueGalleryContext.Provider value={openIssueGallery}><AudioAttachmentsContext.Provider value={audioAttachments}>
         <div
           ref={bindTaskViewport}
           data-task-chat-shell={taskChatShellEnabled ? "" : undefined}
@@ -10156,7 +10163,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
           ) : null}
           <ScrollToBottom />
         </div>
-      </IssueGalleryContext.Provider></TextAttachmentContext.Provider></TaskRecordPanelContext.Provider></TaskPanelPeekContext.Provider>
+      </AudioAttachmentsContext.Provider></IssueGalleryContext.Provider></TextAttachmentContext.Provider></TaskRecordPanelContext.Provider></TaskPanelPeekContext.Provider>
       </AgentChatReadProvider>
     </FileViewerProvider>
   );

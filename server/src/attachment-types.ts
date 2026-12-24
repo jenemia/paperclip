@@ -61,6 +61,7 @@ export const GENERIC_ATTACHMENT_CONTENT_TYPES: readonly string[] = [
 ];
 export const INLINE_ATTACHMENT_TYPES: readonly string[] = [
   "image/*",
+  "audio/*",
   "application/pdf",
   "text/plain",
   "text/markdown",

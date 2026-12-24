@@ -909,6 +909,7 @@
   "Could not load markdown preview.": "마크다운 미리보기를 불러올 수 없습니다.",
   "Could not load models. Enter a model ID or retry later.": "모델을 불러올 수 없습니다. 모델 ID를 입력하거나 나중에 다시 시도하세요.",
   "Could not load the reviewed revision. Try opening the link again.": "검토한 수정본을 불러올 수 없습니다. 링크를 다시 열어 보세요.",
+  "Could not play": "재생할 수 없습니다",
   "Could not refresh agent lifecycle status.": "에이전트 수명 주기 상태를 새로고침할 수 없습니다.",
   "Could not resolve the execution environment.": "실행 환경을 확인할 수 없습니다.",
   "Could not retry preparing your agent's computer.": "에이전트 컴퓨터 준비를 다시 시도할 수 없습니다.",
