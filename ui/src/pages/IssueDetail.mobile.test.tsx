@@ -517,6 +517,44 @@ describe("IssueDetail & AgentChat mobile parity", () => {
     expect(JSON.parse(String(patchCall![1]!.body))).toMatchObject({ status: "done" });
   });
 
+  it.each([
+    ["More task actions", "/PAP/issues/PAP-6794"],
+    ["More actions", "/PAP/issues/PAP-6794?from=inbox"],
+  ])("changes task status from the %s menu", async (menuLabel, initialEntry) => {
+    await act(async () => {
+      root.render(
+        <Harness initialEntry={initialEntry}>
+          <BreadcrumbBar showPropertiesToggle={false} />
+          <Routes>
+            <Route path="/:companyPrefix/issues/:issueId" element={<IssueDetail />} />
+          </Routes>
+        </Harness>,
+      );
+    });
+    await flush();
+
+    const click = async (find: () => Element | null | undefined) => {
+      const element = find();
+      expect(element).toBeTruthy();
+      await act(async () => {
+        (element as HTMLButtonElement).click();
+      });
+      await flush();
+    };
+    const menuButton = (label: string) => () => Array.from(
+      document.querySelectorAll("[data-radix-popper-content-wrapper] button"),
+    ).find((button) => button.textContent?.trim().endsWith(label));
+
+    await click(() => container.querySelector(`button[aria-label="${menuLabel}"]`));
+    await click(menuButton("Change status"));
+    await click(menuButton("Done"));
+
+    const patchCall = vi.mocked(globalThis.fetch).mock.calls.find(([, init]) => init?.method === "PATCH");
+    expect(patchCall).toBeDefined();
+    expect(JSON.parse(String(patchCall![1]!.body))).toMatchObject({ status: "done" });
+    expect(menuButton("Change status")()).toBeUndefined();
+  });
+
   it("returns to the inbox without a toast after archiving from task detail", async () => {
     function InboxAfterArchive() {
       const toasts = useToastState();

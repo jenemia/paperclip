@@ -89,27 +89,35 @@ export function StatusIcon({ status, displayStatus: presentationStatus, external
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>{trigger}</PopoverTrigger>
       <PopoverContent className="w-40 p-1" align="start">
-        {allStatuses.map((s) => (
-          <Button
-            key={s}
-            variant="ghost"
-            size="sm"
-            className={cn("w-full justify-start gap-2 text-xs", s === status && "bg-accent")}
-            onClick={() => {
-              onChange(s);
-              setOpen(false);
-            }}
-          >
-            {/* The current row is the task's state: draw it exactly like the trigger. */}
-            <StatusIcon
-              {...(s === status ? presentation : { status: s })}
-              size="lg"
-              className={s === "in_progress" && s !== status ? "motion-safe:animate-none" : undefined}
-            />
-            {taskStatusLabel(s)}
-          </Button>
-        ))}
+        <StatusOptionList
+          {...presentation}
+          onSelect={(next) => {
+            onChange(next);
+            setOpen(false);
+          }}
+        />
       </PopoverContent>
     </Popover>
   );
+}
+
+/** The status choices, with the current one highlighted. Shared by the glyph picker and task menus. */
+export function StatusOptionList({ onSelect, ...presentation }: TaskStatusPresentationInput & { onSelect: (status: string) => void }) {
+  return allStatuses.map((s) => (
+    <Button
+      key={s}
+      variant="ghost"
+      size="sm"
+      className={cn("w-full justify-start gap-2 text-xs", s === presentation.status && "bg-accent")}
+      onClick={() => onSelect(s)}
+    >
+      {/* The current row is the task's state: draw it exactly like the trigger. */}
+      <StatusIcon
+        {...(s === presentation.status ? presentation : { status: s })}
+        size="lg"
+        className={s === "in_progress" && s !== presentation.status ? "motion-safe:animate-none" : undefined}
+      />
+      {taskStatusLabel(s)}
+    </Button>
+  ));
 }

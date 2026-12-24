@@ -324,6 +324,7 @@ import {
 import { ArtifactFileChip } from "../components/ArtifactFileChip";
 import { ScrollToBottom } from "../components/ScrollToBottom";
 import { StatusIcon } from "../components/StatusIcon";
+import { StatusMenuSection } from "../components/StatusMenuSection";
 import { PriorityIcon } from "../components/PriorityIcon";
 import { SHOW_TASK_PRIORITY_UI } from "../lib/ui-flags";
 import { Identity } from "../components/Identity";
@@ -1261,6 +1262,9 @@ interface InboxMobileToolbarProps {
   onCopy: () => void;
   onProperties: () => void;
   onHide: () => void;
+  /** Absent while the task is loading, and for conversations, which have no status. */
+  status?: ReturnType<typeof taskStatusIconProps>;
+  onStatusChange: (status: string) => void;
 }
 
 function InboxMobileToolbar({
@@ -1273,6 +1277,8 @@ function InboxMobileToolbar({
   onCopy,
   onProperties,
   onHide,
+  status,
+  onStatusChange,
 }: InboxMobileToolbarProps) {
   const navigate = useNavigate();
   const [menuOpen, setMenuOpen] = useState(false);
@@ -1317,6 +1323,15 @@ function InboxMobileToolbar({
             </Button>
           </PopoverTrigger>
           <PopoverContent className="w-44 p-1" align="end">
+            {status ? (
+              <StatusMenuSection
+                {...status}
+                onSelect={(next) => {
+                  onStatusChange(next);
+                  setMenuOpen(false);
+                }}
+              />
+            ) : null}
             <button
               className="flex items-center gap-2 w-full px-2 py-1.5 text-xs rounded hover:bg-accent/50"
               onClick={() => {
@@ -7565,6 +7580,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
     },
     onCopy: () => copyIssueToClipboard(),
     onProperties: () => setMobilePropsOpen(true),
+    onStatusChange: (status: string) => handleIssueStatusChange(status),
     onHide: () => {
       updateIssue.mutate(
         { hiddenAt: new Date().toISOString() },
@@ -7579,6 +7595,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
     },
     onCopy: () => copyIssueToClipboard(),
     onProperties: () => setMobilePropsOpen(true),
+    onStatusChange: (status: string) => handleIssueStatusChange(status),
     onHide: () => {
       updateIssue.mutate(
         { hiddenAt: new Date().toISOString() },
@@ -7610,6 +7627,10 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
         onCopy={() => inboxToolbarCallbacksRef.current.onCopy()}
         onProperties={() => inboxToolbarCallbacksRef.current.onProperties()}
         onHide={() => inboxToolbarCallbacksRef.current.onHide()}
+        status={issue && !issue.conversationAgentId
+          ? { ...taskStatusIconProps(issue), blockerAttention: issue.blockerAttention }
+          : undefined}
+        onStatusChange={(status) => inboxToolbarCallbacksRef.current.onStatusChange(status)}
       />,
     );
 
@@ -7620,6 +7641,9 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
     preferInboxHistoryBack,
     streamlinedUiEnabled,
     issue?.id,
+    // Signs over the status fields the toolbar menu shows.
+    breadcrumbStatusKey,
+    issue?.conversationAgentId,
     issueHidden,
     archivePending,
     setMobileToolbar,
@@ -8801,6 +8825,14 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
                     Show task activity
                   </button>
                 ) : null}
+                <StatusMenuSection
+                  {...taskStatusIconProps(issue)}
+                  blockerAttention={issue.blockerAttention}
+                  onSelect={(status) => {
+                    handleIssueStatusChange(status);
+                    setMoreOpen(false);
+                  }}
+                />
                 {streamlinedTaskDetailEnabled ? (
                   <>
                     <button
