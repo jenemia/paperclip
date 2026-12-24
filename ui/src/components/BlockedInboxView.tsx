@@ -1,6 +1,9 @@
 import { uiStyle } from "@/lib/ui-refresh";
 import { AgentIdentity } from "@/components/AgentIdentity";
 import { useCallback, useMemo, useState } from "react";
+import { RootTaskLink } from "./RootTaskLink";
+import { useRootIssues } from "../hooks/useRootIssues";
+import type { RootIssue } from "../lib/root-issues";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import type { Issue } from "@paperclipai/shared";
@@ -120,6 +123,9 @@ export function BlockedInboxView({
     [issueFilteredRows, sortBy],
   );
 
+  const listedIssues = useMemo(() => sortedRows.map((row) => row.issue), [sortedRows]);
+  const rootByIssueId = useRootIssues(companyId, listedIssues);
+
   const toggleVariant = (variant: string) => {
     setCollapsedVariants((prev) => {
       const next = new Set(prev);
@@ -229,6 +235,7 @@ export function BlockedInboxView({
             <BlockedInboxRow
               key={row.issue.id}
               row={row}
+              rootTask={rootByIssueId.get(row.issue.id)}
               issueLinkState={issueLinkState}
               agentNameById={agentNameById} agents={agents}
               userLabelById={userLabelById}
@@ -259,6 +266,7 @@ export function BlockedInboxView({
                       <BlockedInboxRow
                         key={row.issue.id}
                         row={row}
+                        rootTask={rootByIssueId.get(row.issue.id)}
                         issueLinkState={issueLinkState}
                         agentNameById={agentNameById} agents={agents}
                         userLabelById={userLabelById}
@@ -294,6 +302,7 @@ interface BlockedInboxRowProps {
   showIdentifierColumn: boolean;
   showUpdatedColumn: boolean;
   presentation: IssueRowPresentation;
+  rootTask?: RootIssue;
 }
 
 function resolveOwnerName(
@@ -324,6 +333,7 @@ function BlockedInboxRow({
   showIdentifierColumn,
   showUpdatedColumn,
   presentation,
+  rootTask,
 }: BlockedInboxRowProps) {
   const { label: ownerName, isAgent } = resolveOwnerName(row, agentNameById, userLabelById);
   const stoppedAge = formatStoppedAge(row.attention.stoppedSinceAt);
@@ -408,6 +418,7 @@ function BlockedInboxRow({
           className="ml-2 max-w-(--sz-12rem) align-middle sm:hidden"
         />
       }
+      titleContext={rootTask ? <RootTaskLink root={rootTask} issueLinkState={issueLinkState} /> : undefined}
       mobileMeta={mobileMeta}
       mobileTitleMeta={presentation === "task" ? <span data-testid="blocked-row-age-mobile">{stoppedAge}</span> : undefined}
       desktopTrailing={desktopTrailing}

@@ -74,6 +74,8 @@ export interface IssueRowProps {
   externalObjectSummary?: ExternalObjectSummary | null;
   trailingMeta?: ReactNode;
   titleSuffix?: ReactNode;
+  /** Task presentation only: context line under the title on mobile, beside it on wider screens. */
+  titleContext?: ReactNode;
   titleClassName?: string;
   checklistStepNumber?: number | string | null;
   checklistCurrentStep?: boolean;
@@ -173,6 +175,7 @@ export function IssueRow({
   externalObjectSummary,
   trailingMeta,
   titleSuffix,
+  titleContext,
   titleClassName,
   checklistStepNumber = null,
   checklistCurrentStep = false,
@@ -425,6 +428,9 @@ export function IssueRow({
                 </span>
               ) : null}
             </span>
+            {titleContext ? (
+              <span data-slot="task-row-title-context" className="min-w-0 sm:max-w-64 sm:shrink">{titleContext}</span>
+            ) : null}
             {checklistDependencyChips ? (
               <span className="flex flex-wrap gap-1">{checklistDependencyChips}</span>
             ) : null}
