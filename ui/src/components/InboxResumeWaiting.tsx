@@ -3,7 +3,9 @@ import { Clock } from "lucide-react";
 import type { Issue } from "@paperclipai/shared";
 
 import { issuesApi } from "@/api/issues";
+import { RootTaskLink } from "@/components/RootTaskLink";
 import { Button } from "@/components/ui/button";
+import { useRootIssues } from "@/hooks/useRootIssues";
 import { canCheckIssueMonitorNow, formatMonitorAbsolute } from "@/lib/issue-monitor";
 import { createIssueDetailPath } from "@/lib/issueDetailBreadcrumb";
 import { queryKeys } from "@/lib/queryKeys";
@@ -45,6 +47,7 @@ export function InboxResumeWaiting({
     onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.issues.list(companyId) }),
   });
   const waiting = selectResumeWaitingIssues(data ?? [], userId);
+  const rootByIssueId = useRootIssues(companyId, waiting, data);
 
   if (error && !data) {
     return <p role="alert" className="text-sm text-destructive">Unable to load tasks waiting to resume.</p>;
@@ -59,13 +62,16 @@ export function InboxResumeWaiting({
         <span className="text-muted-foreground">{waiting.length}</span>
       </h2>
       <ul className="divide-y divide-border">
-        {waiting.map((issue) => (
+        {waiting.map((issue) => {
+          const rootTask = rootByIssueId.get(issue.id);
+          return (
           <li key={issue.id} className="flex flex-col gap-2 px-3 py-2 sm:flex-row sm:items-center sm:justify-between">
             <div className="min-w-0">
               <Link to={createIssueDetailPath(issue.identifier ?? issue.id)} state={issueLinkState} className="flex min-w-0 gap-2 text-sm hover:underline">
                 <span className="shrink-0 text-muted-foreground">{issue.identifier}</span>
                 <span className="truncate" data-no-translate>{issue.title}</span>
               </Link>
+              {rootTask ? <RootTaskLink root={rootTask} issueLinkState={issueLinkState} /> : null}
               <p className="flex gap-1 text-xs text-muted-foreground">
                 <span>Next check</span>
                 <span>{formatMonitorAbsolute(issue.monitorNextCheckAt!)}</span>
@@ -90,7 +96,8 @@ export function InboxResumeWaiting({
               </Button>
             ) : null}
           </li>
-        ))}
+          );
+        })}
       </ul>
     </section>
   );

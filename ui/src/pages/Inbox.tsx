@@ -36,6 +36,8 @@ import {
   type BlockedInboxSort,
 } from "../lib/blockedInbox";
 import { InboxResumeWaiting } from "../components/InboxResumeWaiting";
+import { RootTaskLink } from "../components/RootTaskLink";
+import { useRootIssues } from "../hooks/useRootIssues";
 import { useCompany } from "../context/CompanyContext";
 import { useToastActions } from "../context/ToastContext";
 import { useBreadcrumbs } from "../context/BreadcrumbContext";
@@ -1868,6 +1870,12 @@ function StreamlinedInbox({
     });
   }, [selectedCompanyId]);
 
+  const listedIssues = useMemo(() => groupedSections.flatMap((group) => [
+    ...group.displayItems.flatMap((item) => item.kind === "issue" ? [item.issue] : []),
+    ...[...group.childrenByIssueId.values()].flat(),
+  ]), [groupedSections]);
+  const rootByIssueId = useRootIssues(selectedCompanyId, listedIssues, issues);
+
   // Build flat navigation list from visible rows so keyboard traversal respects collapsed groups.
   const flatNavItems = useMemo((): NavEntry[] => {
     return buildInboxKeyboardNavEntries(groupedSections, collapsedGroupKeys, collapsedInboxParents);
@@ -3172,6 +3180,8 @@ function StreamlinedInbox({
                   allowArchive?: boolean;
                 }) => {
                   issue = enrichIssueRow(issue);
+                  // A nested row already sits under its parent chain.
+                  const rootTask = depth === 0 ? rootByIssueId.get(issue.id) : undefined;
                   const isUnread = issue.isUnreadForMe && !fadingOutIssues.has(issue.id);
                   const isFading = fadingOutIssues.has(issue.id);
                   const isArchiving = archivingIssueIds.has(issue.id);
@@ -3284,6 +3294,7 @@ function StreamlinedInbox({
                           ({childCount} sub-task{childCount !== 1 ? "s" : ""})
                         </span>
                       ) : undefined}
+                      titleContext={rootTask ? <RootTaskLink root={rootTask} issueLinkState={issueLinkState} /> : undefined}
                       mobileTitleMeta={streamlinedUiEnabled ? issueActivityTimestamp(issue) : undefined}
                       mobileMeta={streamlinedUiEnabled ? undefined : issueActivityText(issue).toLowerCase()}
                       mobileLeading={!streamlinedUiEnabled ? (
