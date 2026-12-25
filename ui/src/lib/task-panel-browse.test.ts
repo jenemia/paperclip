@@ -52,6 +52,12 @@ describe("task panel browse", () => {
     expect(summarizeOpenSubtasks([{ status: "awaiting_input" as "todo" }])).toBe("1 awaiting input");
   });
 
+  it("does not count cancelled subtasks as open", () => {
+    expect(summarizeOpenSubtasks([{ status: "done" }, { status: "cancelled" }, { status: "backlog" }])).toBe("1 in backlog");
+    expect(summarizeOpenSubtasks([{ status: "done" }, { status: "cancelled" }])).toBe("All complete");
+    expect(summarizeOpenSubtasks([{ status: "cancelled" }])).toBe("No open subtasks");
+  });
+
   it("names how recently a task changed", () => {
     const now = new Date(2026, 11, 18, 15, 0, 0).getTime();
     expect(taskPanelRecency(new Date(2026, 11, 18, 14, 30, 0), now)).toBe("Last hour");

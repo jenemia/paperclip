@@ -8,6 +8,7 @@ import {
   createIssueDetailPath,
   rememberIssueDetailLocationState,
 } from "@/lib/issueDetailBreadcrumb";
+import { finishedParentNote, isFinishedTaskStatus } from "@/lib/issue-detail-subissues";
 import { Link } from "@/lib/router";
 import { taskStatusIconProps } from "@/lib/task-status-presentation";
 import { ANALYTICS_WORK_CONTENT_CLASS } from "@/lib/analytics/privacy";
@@ -77,8 +78,9 @@ const NEXT_SUBTASK_STATUS_ORDER: IssueStatus[] = [
   "blocked",
 ];
 
-export function resolveTaskDetailSubtaskState(items: Issue[]) {
-  const nextAction = NEXT_SUBTASK_STATUS_ORDER
+export function resolveTaskDetailSubtaskState(items: Issue[], parentStatus?: IssueStatus) {
+  // A finished parent has no next step, whatever was left open under it.
+  const nextAction = isFinishedTaskStatus(parentStatus) ? null : NEXT_SUBTASK_STATUS_ORDER
     .map((status) => items.find((item) => item.status === status))
     .find((item): item is Issue => Boolean(item)) ?? null;
   const rootBlocker = nextAction?.status === "blocked"
@@ -121,24 +123,28 @@ export function TaskDetailTaskList({
 
 export function TaskDetailSubtasksPanel({
   items,
+  parentStatus,
   onAddSubtask,
   issueLinkState,
 }: {
   items: Issue[];
+  parentStatus?: IssueStatus;
   onAddSubtask?: () => void;
   issueLinkState?: unknown;
 }) {
   const completed = items.filter((item) => item.status === "done").length;
-  const progress = items.length > 0 ? Math.round((completed / items.length) * 100) : 0;
-  const { nextAction, rootBlocker, remainingItems } = resolveTaskDetailSubtaskState(items);
-  const allCompleted = items.length > 0 && completed === items.length;
+  const total = items.filter((item) => item.status !== "cancelled").length;
+  const progress = total > 0 ? Math.round((completed / total) * 100) : 0;
+  const { nextAction, rootBlocker, remainingItems } = resolveTaskDetailSubtaskState(items, parentStatus);
+  const allCompleted = total > 0 && completed === total;
+  const finishedNote = finishedParentNote(parentStatus, total - completed);
 
   return (
     <section className="flex flex-col gap-4" aria-label="Subtasks">
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
           <span>Progress</span>
-          <span className="font-mono">{completed} of {items.length} complete</span>
+          <span className="font-mono">{completed} of {total} complete</span>
         </div>
         <div
           className="h-1.5 overflow-hidden rounded-full bg-muted"
@@ -182,7 +188,7 @@ export function TaskDetailSubtasksPanel({
         </section>
       ) : items.length > 0 ? (
         <p className="text-xs text-muted-foreground">
-          {allCompleted ? "All subtasks are complete." : "No remaining subtask actions."}
+          {finishedNote ?? (allCompleted ? "All subtasks are complete." : "No remaining subtask actions.")}
         </p>
       ) : (
         <p className="py-6 text-center text-sm text-muted-foreground">No subtasks yet.</p>

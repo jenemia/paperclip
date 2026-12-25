@@ -1037,6 +1037,7 @@ function TaskSidePanelForScope({
     content = tasksTab?.content ?? (
       <TaskDetailSubtasksPanel
         items={childIssues}
+        parentStatus={issue.status}
         onAddSubtask={onAddSubIssue}
         issueLinkState={issueLinkState}
       />

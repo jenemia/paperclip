@@ -3277,6 +3277,7 @@ export function IssueProperties({
         <TabsContent value="subtasks">
           <TaskDetailSubtasksPanel
             items={childIssues}
+            parentStatus={issue.status}
             onAddSubtask={onAddSubIssue}
             issueLinkState={issueLinkState}
           />

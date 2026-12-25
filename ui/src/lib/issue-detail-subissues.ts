@@ -15,7 +15,22 @@ export type SubIssueProgressSummary = {
   blockedCount: number;
   countsByStatus: Partial<Record<IssueDisplayStatus, number>>;
   target: SubIssueProgressTarget | null;
+  /** Set when the parent is finished and some sub-tasks were left open. */
+  finishedParentNote: string | null;
 };
+
+export function isFinishedTaskStatus(status: string | null | undefined): boolean {
+  return status === "done" || status === "cancelled";
+}
+
+/**
+ * What to say instead of a next step once the parent is over: the leftover
+ * sub-tasks stay listed, but none of them is queued up behind a finished task.
+ */
+export function finishedParentNote(parentStatus: string | null | undefined, openCount: number): string | null {
+  if (!isFinishedTaskStatus(parentStatus) || openCount === 0) return null;
+  return `Task ${parentStatus === "done" ? "done" : "cancelled"} · ${openCount} still open`;
+}
 
 export type IssueSiblingNavigation = {
   previous: Issue | null;
@@ -34,7 +49,10 @@ export function shouldRenderSubIssueProgressSummary(enabled: boolean | undefined
   return enabled === true && childIssueCount >= MIN_CHILD_ISSUES_FOR_PROGRESS_SUMMARY;
 }
 
-export function buildSubIssueProgressSummary(issues: Issue[]): SubIssueProgressSummary {
+export function buildSubIssueProgressSummary(
+  issues: Issue[],
+  parentStatus?: IssueStatus,
+): SubIssueProgressSummary {
   const countsByStatus: Partial<Record<IssueDisplayStatus, number>> = {};
   const progressIssues = issues.filter((issue) => issue.status !== "cancelled");
   for (const issue of progressIssues) {
@@ -43,10 +61,11 @@ export function buildSubIssueProgressSummary(issues: Issue[]): SubIssueProgressS
   }
 
   const orderedIssues = workflowSort(progressIssues);
-  const nextIssue = orderedIssues.find((issue) => isActionableStatus(issue.status)) ?? null;
-  const remainingIssues = orderedIssues.filter((issue) => !isTerminalStatus(issue.status));
+  const remainingIssues = orderedIssues.filter((issue) => !isFinishedTaskStatus(issue.status));
+  const parentFinished = isFinishedTaskStatus(parentStatus);
+  const nextIssue = parentFinished ? null : orderedIssues.find((issue) => isActionableStatus(issue.status)) ?? null;
   const blockedIssue =
-    nextIssue === null && remainingIssues.length > 0 && remainingIssues.every((issue) => issue.status === "blocked")
+    !parentFinished && nextIssue === null && remainingIssues.length > 0 && remainingIssues.every((issue) => issue.status === "blocked")
       ? remainingIssues[0]
       : null;
 
@@ -61,6 +80,7 @@ export function buildSubIssueProgressSummary(issues: Issue[]): SubIssueProgressS
       : blockedIssue
         ? { issue: blockedIssue, kind: "blocked" }
         : null,
+    finishedParentNote: finishedParentNote(parentStatus, remainingIssues.length),
   };
 }
 
@@ -117,8 +137,4 @@ export function buildIssueSiblingNavigation(
 
 function isActionableStatus(status: IssueStatus): boolean {
   return status !== "done" && status !== "cancelled" && status !== "blocked";
-}
-
-function isTerminalStatus(status: IssueStatus): boolean {
-  return status === "done" || status === "cancelled";
 }

@@ -502,6 +502,8 @@ interface IssuesListProps {
   defaultSortField?: IssueSortField;
   showChecklist?: boolean;
   showProgressSummary?: boolean;
+  /** Status of the parent issue; a finished parent gets no "Next up". */
+  parentStatus?: IssueStatus;
   /**
    * When set together with `showProgressSummary`, the progress strip fetches
    * the recursive cost-summary for this parent issue and renders aggregate
@@ -708,6 +710,8 @@ function SubIssueProgressSummaryStrip({
                 <span>{targetIssue.title}</span>
               </Link>
             </>
+          ) : summary.finishedParentNote ? (
+            <div className="text-sm font-medium text-foreground">{summary.finishedParentNote}</div>
           ) : summary.totalCount === 0 ? (
             <div className="text-sm font-medium text-foreground">No active sub-tasks</div>
           ) : summary.doneCount === summary.totalCount ? (
@@ -762,6 +766,7 @@ function StreamlinedIssuesList({
   defaultSortField,
   showChecklist = defaultSortField === "workflow",
   showProgressSummary = false,
+  parentStatus,
   parentIssueIdForCostSummary,
   enableAgentCreatedVisibilityFilter = false,
   hasMoreIssues = false,
@@ -1351,9 +1356,9 @@ function StreamlinedIssuesList({
 
   const progressSummary = useMemo(
     () => shouldRenderSubIssueProgressSummary(showProgressSummary, issues.length)
-      ? buildSubIssueProgressSummary(issues)
+      ? buildSubIssueProgressSummary(issues, parentStatus)
       : null,
-    [issues, showProgressSummary],
+    [issues, parentStatus, showProgressSummary],
   );
   const checklistAffordanceEnabled = useMemo(
     () =>

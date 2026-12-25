@@ -223,3 +223,24 @@ it("indexes a full list only when its data arrives, however often the filter cha
   expect(container.querySelectorAll('section[aria-label="All tasks"] [data-slot="task-browse-row"]').length).toBe(200);
   expect(indexWork.tasksIndexed).toBe(indexedOnLoad);
 });
+
+it.each([
+  ["done", ["Task done · 1 still open"], false],
+  ["in_progress", ["1 in backlog"], true],
+] as const)("shows a next step only while the parent is unfinished (%s)", async (status, texts, hasNext) => {
+  const items = [
+    ...["a", "b", "c"].map((id) => task(id, { parentId: parent.id, status: "done" })),
+    task("d", { parentId: parent.id, status: "backlog" }),
+    task("e", { parentId: parent.id, status: "cancelled" }),
+  ];
+  await act(async () => root.render(
+    <QueryClientProvider client={client}><TooltipProvider><TaskPanelPeekContext.Provider value={peek}>
+      <TaskPanelIndex task={{ ...parent, status }} subtasks={items} createdTasks={[]} projects={[]} />
+    </TaskPanelPeekContext.Provider></TooltipProvider></QueryClientProvider>,
+  ));
+  const section = container.querySelector('section[aria-label="Subtasks"]')!;
+  expect(section.textContent).toContain("3 of 4 complete");
+  for (const text of texts) expect(section.textContent).toContain(text);
+  expect(section.textContent?.includes("Next")).toBe(hasNext);
+  expect(rowTitles("Subtasks")).toHaveLength(5);
+});
