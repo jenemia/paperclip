@@ -569,6 +569,39 @@ describeEmbeddedPostgres("inbox archive routes", () => {
     expect(await db.select().from(issueInboxArchives)).toHaveLength(0);
   });
 
+  it("offers a task an agent finished until its user confirms it, and again after a later completion", async () => {
+    const seeded = await seed();
+    const agentApp = appFor(agentActor(seeded));
+    const boardApp = appFor({
+      type: "board",
+      source: "session",
+      userId: seeded.responsibleUserId,
+      companyIds: [seeded.companyId],
+      memberships: [{ companyId: seeded.companyId, membershipRole: "operator", status: "active" }],
+      isInstanceAdmin: false,
+    });
+    // The read behind the inbox "Done, needs your check" list.
+    const offered = async () => {
+      const res = await request(boardApp)
+        .get(`/api/companies/${seeded.companyId}/issues`)
+        .query({ status: "done", inboxArchivedByUserId: "me", updatedSince: "2026-01-01T00:00:00.000Z" })
+        .expect(200);
+      return res.body.map((issue: { id: string }) => issue.id);
+    };
+    const patch = (app: express.Express, status: string) =>
+      request(app).patch(`/api/issues/${seeded.issueId}`).send({ status }).expect(200);
+
+    await patch(agentApp, "done");
+    expect(await offered()).toEqual([seeded.issueId]);
+
+    await request(boardApp).post(`/api/issues/${seeded.issueId}/inbox-archive`).send({}).expect(200);
+    expect(await offered()).toEqual([]);
+
+    await patch(boardApp, "todo");
+    await patch(agentApp, "done");
+    expect(await offered()).toEqual([seeded.issueId]);
+  });
+
   it("archives for the responsible user with agent/run attribution and resurfaces after new activity", async () => {
     const seeded = await seed();
     const app = appFor(agentActor(seeded));

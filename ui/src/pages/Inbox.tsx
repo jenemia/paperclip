@@ -35,6 +35,7 @@ import {
   type BlockedInboxGroupBy,
   type BlockedInboxSort,
 } from "../lib/blockedInbox";
+import { InboxDoneReview } from "../components/InboxDoneReview";
 import { InboxLimitPaused } from "../components/InboxLimitPaused";
 import { InboxResumeWaiting } from "../components/InboxResumeWaiting";
 import { RootTaskLink } from "../components/RootTaskLink";
@@ -3104,6 +3105,13 @@ function StreamlinedInbox({
         <>
           <InboxLimitPaused companyId={selectedCompanyId!} issueLinkState={issueLinkState} />
           <InboxResumeWaiting companyId={selectedCompanyId!} userId={currentUserId} issueLinkState={issueLinkState} />
+          <InboxDoneReview
+            companyId={selectedCompanyId!}
+            userId={currentUserId}
+            confirmedIds={locallyArchivedIssueIds}
+            onConfirm={(issueId) => archiveIssueMutation.mutate(issueId)}
+            issueLinkState={issueLinkState}
+          />
         </>
       ) : null}
 
