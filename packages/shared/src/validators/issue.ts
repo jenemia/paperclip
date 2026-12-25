@@ -725,6 +725,8 @@ export const taskRetrySchema = z.object({
   idempotencyKey: z.string().guid(),
   observedRunId: z.string().guid().nullable(),
   retryAction: z.literal("move_forward").optional(),
+  /** Start a waiting retry even though saved evidence says the provider usage limit still applies. */
+  ignoreProviderLimit: z.literal(true).optional(),
 }).strict();
 
 export const recoverWorkspaceSchema = z.object({

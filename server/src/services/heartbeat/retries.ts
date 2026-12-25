@@ -105,6 +105,7 @@ import {
   PAPERCLIP_RUNNER_ATTACHMENT_STAGING_COUNT_DENIED,
   PAPERCLIP_RUNNER_ATTACHMENT_STAGING_NOT_AUTHORIZED,
 } from "../native-runtime/native-staged-attachment-diagnostics.js";
+import { PROVIDER_LIMIT_OVERRIDE_CONTEXT_KEY } from "./provider-limit-wait.js";
 import type { createHeartbeatRunState } from "./run-state.js";
 import type { createHeartbeatRunPreparation } from "./run-preparation.js";
 import type { createRunDispatch, PostCommitEffect } from "../../modules/run-dispatch/index.js";
@@ -2068,6 +2069,8 @@ export function createHeartbeatRetries(db: Db, dependencies: HeartbeatRetryDepen
       actorId?: string | null;
     };
     now?: Date;
+    /** The requester says the provider usage limit is over, whatever saved evidence says. */
+    ignoreProviderLimit?: boolean;
   }) {
     const now = input.now ?? new Date();
     const issue = await db
@@ -2106,6 +2109,7 @@ export function createHeartbeatRetries(db: Db, dependencies: HeartbeatRetryDepen
       retryNowRequestedAt: now.toISOString(),
       retryNowRequestedByActorType: input.actor?.actorType ?? null,
       retryNowRequestedByActorId: input.actor?.actorId ?? null,
+      ...(input.ignoreProviderLimit ? { [PROVIDER_LIMIT_OVERRIDE_CONTEXT_KEY]: scheduled.run.id } : {}),
     };
 
     const updated = await db.transaction(async (tx) => {

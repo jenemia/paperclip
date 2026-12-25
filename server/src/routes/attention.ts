@@ -1,4 +1,5 @@
 import { attentionRunHistory } from "../services/attention-provider-limits.js";
+import { listProviderLimitPausedTasks } from "../services/provider-limit-paused-tasks.js";
 import { issueReadSqlCondition } from "../services/authorization.js";
 import { Router, type Request } from "express";
 import type { Db } from "@paperclipai/db";
@@ -116,6 +117,15 @@ export function attentionRoutes(
       return;
     }
     res.json(await attentionRunHistory(db, companyId, await issueReadSqlCondition(db, req.actor), before?.data));
+  });
+
+  router.get("/companies/:companyId/attention/provider-limit-tasks", async (req, res) => {
+    const companyId = req.params.companyId as string;
+    assertCompanyAccess(req, companyId);
+    assertBoard(req);
+    if (!req.actor.userId) { res.status(403).json({ error: "User context required" }); return; }
+    res.json(await listProviderLimitPausedTasks(db, { companyId, userId: req.actor.userId,
+      readCondition: await issueReadSqlCondition(db, req.actor) }));
   });
 
   router.get("/companies/:companyId/attention/history", async (req, res) => {

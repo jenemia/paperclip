@@ -4253,5 +4253,10 @@
   "Runs per day, last 7 full days": "일별 실행 수 · 오늘 제외 최근 7일",
   "New tasks per day, last 7 full days": "일별 새 작업 수 · 오늘 제외 최근 7일",
   "Increased by": "증가",
-  "Decreased by": "감소"
+  "Decreased by": "감소",
+  "Paused by the usage limit": "사용 한도로 멈춤",
+  "Limit resets": "한도가 풀리는 시각",
+  "Resume once usage is available again. A task that hits the limit again returns to this list.": "사용량이 다시 생기면 누르세요. 또 한도에 걸린 작업은 이 목록에 다시 나타납니다.",
+  "Unable to load tasks paused by the usage limit.": "사용 한도로 멈춘 작업을 불러올 수 없습니다.",
+  "Unable to resume this task.": "이 작업을 재개할 수 없습니다."
 }

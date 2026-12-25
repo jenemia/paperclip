@@ -218,6 +218,7 @@ export type {
   AttentionFeedView,
   AttentionItem,
   AttentionProviderLimit,
+  ProviderLimitPausedTask,
   AttentionRunHistoryEntry,
   AttentionItemDetail,
   AttentionItemDismissal,

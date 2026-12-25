@@ -141,6 +141,24 @@ with fewer than 100 rows is the last page. A partial or invalid cursor returns
 HTTP 400. Each company and board user can make up to 60 run-history
 requests per minute. HTTP 429 includes a `Retry-After` header in seconds.
 
+## Tasks paused by a usage limit
+
+```text
+GET /api/companies/{companyId}/attention/provider-limit-tasks
+```
+
+Returns the board user's open tasks whose latest attempt failed on the model
+provider's usage limit, or waits for it to reset. Tasks another user is
+responsible for are left out. Each entry includes `issueId`, `identifier`,
+`title`, `agentName`, `observedRunId`, and `expectedAt` (null when the reset
+time is unknown).
+
+To resume a task, send `POST /api/issues/{issueId}/retry` with a new
+`idempotencyKey`, its `observedRunId`, and `ignoreProviderLimit: true`. That
+flag starts a waiting retry even when saved evidence says the limit still
+applies. It covers that one run: if the provider refuses it again, the task
+waits as before. The inbox's **Resume all** sends this request for each task.
+
 ## Errors
 
 | Status | Meaning |

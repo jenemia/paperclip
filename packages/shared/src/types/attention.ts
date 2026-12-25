@@ -597,6 +597,18 @@ export interface AttentionProviderLimit {
   agentName: string;
 }
 
+/** An open task whose latest attempt stopped on the model provider's usage limit. */
+export interface ProviderLimitPausedTask {
+  issueId: string;
+  identifier: string | null;
+  title: string;
+  agentName: string;
+  /** The attempt a Retry of this task must name. */
+  observedRunId: string;
+  /** When Paperclip expects the limit to be over; null when unknown. */
+  expectedAt: string | null;
+}
+
 export interface AttentionRunHistoryEntry {
   runId: string;
   agentId: string;

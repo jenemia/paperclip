@@ -5,6 +5,7 @@ import type {
   AttentionFeed,
   AttentionSummary,
   AttentionRunHistoryEntry,
+  ProviderLimitPausedTask,
   AttentionTaskIndex,
   AttentionFeedQuery,
   AttentionSourceKind,
@@ -29,6 +30,8 @@ export const attentionApi = {
     const query = before ? `?${new URLSearchParams(before)}` : "";
     return api.get<AttentionRunHistoryEntry[]>(`/companies/${companyId}/attention/run-history${query}`);
   },
+  providerLimitTasks: (companyId: string) =>
+    api.get<ProviderLimitPausedTask[]>(`/companies/${companyId}/attention/provider-limit-tasks`),
   history: (companyId: string, options: DecisionHistoryQuery = {}, requestOptions?: RequestOptions) => {
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(options)) if (value !== undefined && value !== "") params.set(key, String(value));

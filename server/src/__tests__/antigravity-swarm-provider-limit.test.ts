@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { agents, authUsers, companies, companyMemberships, createDb, heartbeatRuns, issues } from "@paperclipai/db";
-import { createProviderLimitWait } from "../services/heartbeat/provider-limit-wait.js";
+import { createProviderLimitWait, PROVIDER_LIMIT_OVERRIDE_CONTEXT_KEY } from "../services/heartbeat/provider-limit-wait.js";
 import { runProviderQuotaScope } from "../services/native-runtime/native-startup-retry.js";
 import { recoveryPostgresSupport, startRecoveryPostgres } from "./helpers/recovery-postgres.js";
 
@@ -53,10 +53,12 @@ describePostgres("quota-scoped provider limit holds for /swarm", () => {
     provider: "antigravity", phase: "turn", message: "Google refused the swarm: this account is out of quota for now. Try again later." }),
   errorCode: "native_provider_usage_limit" });
 
-  async function defer(f: { companyId: string; agentId: string; issueId: string }, scope: string | null) {
+  async function defer(f: { companyId: string; agentId: string; issueId: string }, scope: string | null, overrideRunId?: "own" | "copied") {
+    const runId = randomUUID();
     const [agent] = await db.select().from(agents).where(eq(agents.id, f.agentId));
-    const [run] = await db.insert(heartbeatRuns).values({ companyId: f.companyId, agentId: f.agentId, status: "running",
-      invocationSource: "automation", triggerDetail: "system", contextSnapshot: { issueId: f.issueId } }).returning();
+    const [run] = await db.insert(heartbeatRuns).values({ id: runId, companyId: f.companyId, agentId: f.agentId, status: "running",
+      invocationSource: "automation", triggerDetail: "system", contextSnapshot: { issueId: f.issueId,
+        ...(overrideRunId ? { [PROVIDER_LIMIT_OVERRIDE_CONTEXT_KEY]: overrideRunId === "own" ? runId : randomUUID() } : {}) } }).returning();
     const deps = {
       setRunStatusIfRunning: vi.fn(async () => ({ updated: true, run: { ...run, status: "cancelled" } })),
       setWakeupStatus: vi.fn(async () => undefined),
@@ -90,6 +92,12 @@ describePostgres("quota-scoped provider limit holds for /swarm", () => {
     const swarmOk = await seed([{ ...swarmLimited(10), contextSnapshot: SWARM },
       { status: "succeeded", startedAt: new Date(Date.now() - 3 * 60_000), finishedAt: new Date(Date.now() - 2 * 60_000), contextSnapshot: SWARM }]);
     expect((await defer(swarmOk, "antigravity_cli")).deferred).toBe(false);
+  });
+
+  it("starts the one run a person resumed despite the limit, and holds a later retry that copied its context", async () => {
+    const f = await seed([rateLimited(5)]);
+    expect((await defer(f, null, "own")).deferred).toBe(false);
+    expect((await defer(f, null, "copied")).deferred).toBe(true);
   });
 
   it("does not hold a swarm for an ordinary-route limit, and old unscoped evidence still holds ordinary work", async () => {
