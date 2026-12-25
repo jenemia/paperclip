@@ -1,15 +1,21 @@
 import { agents, heartbeatRuns, costEvents, issues, type Db } from "@paperclipai/db";
-import { AGENT_DEFAULT_MAX_CONCURRENT_RUNS, compareCents } from "@paperclipai/shared";
+import {
+  AGENT_DEFAULT_MAX_CONCURRENT_RUNS,
+  AGENT_MAX_CONCURRENT_RUNS_LIMIT,
+  AGENT_MIN_CONCURRENT_RUNS_LIMIT,
+  AGENT_SINGLE_RUN_RUNNER_PROVIDERS,
+  compareCents,
+} from "@paperclipai/shared";
 import { and, eq, gte, lt, notInArray, sql, isNull, inArray, type SQL } from "drizzle-orm";
 import { asBoolean, asNumber, parseObject } from "../../adapters/utils.js";
 import { isHeartbeatWakeOnDemandEnabled } from "../heartbeat-policy.js";
 import { nonIdleSlackIssueCondition } from "../slack-conversation-state.js";
 
 const HEARTBEAT_MAX_CONCURRENT_RUNS_DEFAULT = AGENT_DEFAULT_MAX_CONCURRENT_RUNS;
-const HEARTBEAT_MAX_CONCURRENT_RUNS_MIN = 1;
-const HEARTBEAT_MAX_CONCURRENT_RUNS_MAX = 50;
+const HEARTBEAT_MAX_CONCURRENT_RUNS_MIN = AGENT_MIN_CONCURRENT_RUNS_LIMIT;
+const HEARTBEAT_MAX_CONCURRENT_RUNS_MAX = AGENT_MAX_CONCURRENT_RUNS_LIMIT;
 const TIMER_ACTIONABLE_ISSUE_STATUSES = ["todo", "in_progress"] as const;
-const SINGLE_RUN_RUNNER_PROVIDERS = ["openai_dot", "grok_bot", "muse"];
+const SINGLE_RUN_RUNNER_PROVIDERS = AGENT_SINGLE_RUN_RUNNER_PROVIDERS;
 
 function normalizeMaxConcurrentRuns(value: unknown) {
   const parsed = Math.floor(

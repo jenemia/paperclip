@@ -147,6 +147,7 @@ describe("AgentBulkRoster column picker and Created by column", () => {
     expect(columnHeaders()).toEqual([
       "4 agents",
       "Status",
+      "Concurrent runs",
       "Harness",
       "Default model",
       "Connection",
@@ -199,6 +200,7 @@ describe("AgentBulkRoster column picker and Created by column", () => {
     expect(columnHeaders()).toEqual([
       "1 agent",
       "Status",
+      "Concurrent runs",
       "Default model",
       "Connection",
     ]);
@@ -211,6 +213,7 @@ describe("AgentBulkRoster column picker and Created by column", () => {
     expect(columnHeaders()).toEqual([
       "1 agent",
       "Status",
+      "Concurrent runs",
       "Default model",
       "Connection",
     ]);
@@ -220,6 +223,7 @@ describe("AgentBulkRoster column picker and Created by column", () => {
     expect(columnHeaders()).toEqual([
       "1 agent",
       "Status",
+      "Concurrent runs",
       "Harness",
       "Default model",
       "Connection",
@@ -242,6 +246,7 @@ describe("AgentBulkRoster column picker and Created by column", () => {
     expect(columnHeaders()).toEqual([
       "1 agent",
       "Status",
+      "Concurrent runs",
       "Harness",
       "Default model",
       "Connection",

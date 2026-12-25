@@ -20,6 +20,7 @@ import { companyUserDirectoryQueryOptions } from "@/lib/companyUserDirectoryQuer
 import { Identity } from "@/components/Identity";
 import { QueryErrorState, useQueryView } from "@/components/QueryView";
 import { AgentStatusBadge } from "@/components/StatusBadge";
+import { AgentConcurrencyCell } from "./AgentConcurrencyCell";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
@@ -186,6 +187,7 @@ export function AgentBulkRoster({ companyId, agents, visibleAgents, renderAgent,
         <th scope="col">{visible.length} {visible.length === 1 ? "agent" : "agents"}</th>
         {renderChat && <th scope="col"><span className="sr-only">Chat</span></th>}
         {visibleColumnSet.has("status") && <th scope="col">Status</th>}
+        <th scope="col" className="whitespace-nowrap">Concurrent runs</th>
         {visibleColumnSet.has("harness") && <th scope="col">Harness</th>}
         {visibleColumnSet.has("model") && <th scope="col">Default model</th>}
         {visibleColumnSet.has("connection") && <th scope="col">Connection</th>}
@@ -208,6 +210,7 @@ export function AgentBulkRoster({ companyId, agents, visibleAgents, renderAgent,
         <td className="min-w-64 p-0">{renderAgent(agent)}</td>
         {renderChat && <td>{renderChat(agent)}</td>}
         {visibleColumnSet.has("status") && <td>{renderStatus ? renderStatus(agent) : <AgentStatusBadge status={agent.status} />}</td>}
+        <td className="whitespace-nowrap text-xs"><AgentConcurrencyCell companyId={companyId} agent={agent} /></td>
         {visibleColumnSet.has("harness") && <td className="whitespace-nowrap text-xs">{metadata.harness.label}</td>}
         {visibleColumnSet.has("model") && <td className="text-xs">{metadata.model.label}</td>}
         {visibleColumnSet.has("connection") && <td className="text-xs">{metadata.connection.label}</td>}
