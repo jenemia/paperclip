@@ -89,6 +89,7 @@ vi.mock("../api/costs", () => ({
     byAgent: (...args: unknown[]) => mockCostsByAgent(...args),
     byProject: (...args: unknown[]) => mockCostsByProject(...args),
     byAgentModel: (...args: unknown[]) => mockCostsByAgentModel(...args),
+    byAgentTask: vi.fn().mockResolvedValue([]),
     byUser: (...args: unknown[]) => mockCostsByUser(...args),
     financeSummary: (...args: unknown[]) => mockFinanceSummary(...args),
     financeByBiller: vi.fn().mockResolvedValue([]),

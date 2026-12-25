@@ -1075,6 +1075,7 @@ npx paperclipai skill delete <skill-id> --company-id <company-id>
 npx paperclipai cost summary --company-id <company-id>
 npx paperclipai cost by-agent --company-id <company-id>
 npx paperclipai cost by-agent-model --company-id <company-id>
+npx paperclipai cost by-agent-task --company-id <company-id>
 npx paperclipai cost by-provider --company-id <company-id>
 npx paperclipai cost by-biller --company-id <company-id>
 npx paperclipai cost by-project --company-id <company-id>

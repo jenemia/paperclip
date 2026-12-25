@@ -3358,5 +3358,18 @@
   "Remove the selected repositories to use a local folder instead.": "로컬 폴더를 쓰려면 선택한 저장소를 빼 주세요.",
   "Use an existing folder on this machine instead of a repository. Agents work in this folder by default.": "저장소 대신 이 컴퓨터에 있는 폴더를 씁니다. 에이전트는 기본적으로 이 폴더에서 작업합니다.",
   "Unable to load tasks waiting to resume.": "재개 대기 작업을 불러오지 못했습니다.",
-  "Top task": "최상위 작업"
+  "Top task": "최상위 작업",
+  "Token usage, last 24 hours": "최근 24시간 토큰 사용량",
+  "Without cache": "캐시 제외",
+  "With cache": "캐시 포함",
+  "Cached input": "캐시 입력",
+  "% of total": "비중",
+  "Other tasks": "그 밖의 작업",
+  "Show breakdown": "내역 펼치기",
+  "Hide breakdown": "내역 접기",
+  "Group tokens by": "토큰 묶는 기준",
+  "Loading token usage…": "토큰 사용량을 불러오는 중…",
+  "No token usage in the last 24 hours.": "최근 24시간 동안 쓴 토큰이 없습니다.",
+  "Token usage could not be refreshed. Showing the last loaded data.": "토큰 사용량을 새로 고치지 못했습니다. 마지막으로 불러온 값을 보여 줍니다.",
+  "Token usage could not be loaded. Please try again shortly.": "토큰 사용량을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요."
 }

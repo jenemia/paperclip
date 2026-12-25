@@ -1480,6 +1480,7 @@ export type {
   CostByProviderModel,
   CostByBiller,
   CostByAgentModel,
+  CostByAgentTask,
   CostWindowSpendRow,
   CostByProject,
   FinanceEvent,

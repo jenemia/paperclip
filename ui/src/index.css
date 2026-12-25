@@ -175,6 +175,9 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-token-input: var(--token-input);
+  --color-token-output: var(--token-output);
+  --color-token-cached: var(--token-cached);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -280,6 +283,10 @@
   --scrollbar-size: 8px;
   --scrollbar-radius: 999px;
   --gallery-scrollbar-inset: 4px;
+  /* Token usage series: new input, output, cache reads. */
+  --token-input: #257de0;
+  --token-output: #f47230;
+  --token-cached: #a8a8a2;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
@@ -827,6 +834,9 @@
   --ring: oklch(0.556 0 0);
   --scrollbar-thumb: oklch(0.4 0 0);
   --scrollbar-thumb-hover: oklch(0.5 0 0);
+  --token-input: #338ced;
+  --token-output: #e76624;
+  --token-cached: #6f6f6a;
   --chart-1: oklch(0.87 0 0);
   --chart-2: oklch(0.556 0 0);
   --chart-3: oklch(0.439 0 0);
