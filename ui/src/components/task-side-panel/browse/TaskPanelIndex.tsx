@@ -78,7 +78,7 @@ function Subtasks({
         <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
           <span className="min-w-0 truncate">{summary}</span>
           <span className="shrink-0 tabular-nums">
-            {completed} of {counted.length} complete
+            {`${completed} of ${counted.length} complete`}
           </span>
         </div>
       </div>
