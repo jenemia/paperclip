@@ -237,6 +237,21 @@ describe("agent routes adapter validation", () => {
     expect(mockLogActivity).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ action: "agent.updated" }));
   });
 
+  it("saves a concurrency edit made from the roster on top of the loaded runtime config", async () => {
+    const existing = { ...(await mockAgentService.getById()), runtimeConfig: { heartbeat: { intervalSec: 900, maxConcurrentRuns: 3 } } };
+    mockAgentService.getById.mockResolvedValue(existing);
+    const app = await createApp();
+    const loaded = await requestApp(app, base => request(base).get(`/api/agents/${existing.id}/configuration`));
+    const saved = await requestApp(app, base => request(base).patch(`/api/agents/${existing.id}`).send({
+      runtimeConfig: { ...loaded.body.runtimeConfig, heartbeat: { ...loaded.body.runtimeConfig.heartbeat, maxConcurrentRuns: 5 } },
+      expectedConfigurationRevision: loaded.body.configurationRevision,
+    }));
+    expect(saved.status, JSON.stringify(saved.body)).toBe(200);
+    expect(mockAgentService.update).toHaveBeenCalledWith(existing.id, expect.objectContaining({
+      runtimeConfig: { heartbeat: { intervalSec: 900, maxConcurrentRuns: 5 } },
+    }), expect.objectContaining({ expectedConfigurationRevision: loaded.body.configurationRevision }));
+  });
+
   it("rejects stale and unauthorized YAML saves before calling the update service", async () => {
     const existing = await mockAgentService.getById();
     const app = await createApp();
