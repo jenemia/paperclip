@@ -1,5 +1,6 @@
 import { uiRefresh } from "@/lib/ui-refresh";
 import { Badge } from "@/components/ui/badge";
+import { InboxLimitPaused } from "@/components/InboxLimitPaused";
 import { InboxLimitCards, InboxProviderLimit } from "./InboxProviderLimit";
 import { InboxRunHistory } from "./InboxRunHistory";
 import { QueryErrorState, useQueryView } from "@/components/QueryView";
@@ -933,6 +934,7 @@ export function CoordinatorNeedsYou() {
       </div>
     </div>
     {folders}
+    {selectedCompanyId && view === "mine" && !waitingOpen ? <InboxLimitPaused companyId={selectedCompanyId} /> : null}
     {!waitingOpen && !historyOpen && !archivedView ? (
       <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Request categories" data-no-translate>
         {INBOX_CATEGORY_FILTERS.map(({ value, label }) => {

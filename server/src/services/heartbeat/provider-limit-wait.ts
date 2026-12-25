@@ -21,6 +21,12 @@ import { modelFallbackQuotaScope, readRunModelFallback } from "./model-fallback.
 import { notifyScheduledRetryDispatch } from "../run-dispatch-notifications.js";
 import type { ActivityPublication } from "../../types/activity-publication.js";
 
+/**
+ * Names the one run a person started despite the saved limit. It holds the run's
+ * own ID, so a later retry that copies the context is checked again.
+ */
+export const PROVIDER_LIMIT_OVERRIDE_CONTEXT_KEY = "providerLimitOverrideRunId";
+
 type HeartbeatRun = typeof heartbeatRuns.$inferSelect;
 type Agent = typeof agents.$inferSelect;
 
@@ -111,6 +117,7 @@ export function createProviderLimitWait(db: Db, deps: ProviderLimitWaitDependenc
   ): Promise<boolean> {
     if (options.resumingAdmittedRun || options.conversation) return false;
     if (run.invocationSource === "on_demand" && run.triggerDetail === "manual") return false;
+    if (parseObject(run.contextSnapshot)[PROVIDER_LIMIT_OVERRIDE_CONTEXT_KEY] === run.id) return false;
     if (parseObject(parseObject(agent.runtimeConfig).aiConnection).mode === "router") return false;
     const now = new Date();
     const limit = await readProviderLimitCooldown(run, agent, { sshAuthentication: options.sshAuthentication });

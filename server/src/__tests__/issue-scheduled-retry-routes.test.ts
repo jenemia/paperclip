@@ -41,6 +41,8 @@ import { errorHandler } from "../middleware/index.js";
 import { issueRoutes } from "../routes/issues.js";
 import { runningProcesses } from "../adapters/index.js";
 import { heartbeatService } from "../services/heartbeat.js";
+import { attentionRoutes } from "../routes/attention.js";
+import type { ProviderLimitPausedTask } from "@paperclipai/shared";
 
 const externalTestDatabaseUrl = resolveExternalTestDatabaseUrl("PAPERCLIP_RETRY_CANCELLATION_TEST_DATABASE_URL");
 const embeddedPostgresSupport = externalTestDatabaseUrl ? { supported: true } : await getEmbeddedPostgresTestSupport();
@@ -98,7 +100,7 @@ describeEmbeddedPostgres("issue scheduled retry routes", () => {
       req.actor = actor;
       next();
     });
-    app.use("/api", issueRoutes(db, {} as any));
+    app.use("/api", issueRoutes(db, {} as any), attentionRoutes(db));
     app.use(errorHandler);
     return app;
   }
@@ -885,6 +887,45 @@ describeEmbeddedPostgres("issue scheduled retry routes", () => {
       .where(and(eq(heartbeatRuns.retryOfRunId, first.body.scheduledRetry.retryOfRunId), eq(heartbeatRuns.companyId, companyId)));
     expect(retryRuns).toHaveLength(1);
     expect(retryRuns[0]).toMatchObject({ id: retryRunId, status: "queued" });
+  });
+
+  it("lists the tasks a usage limit stopped, and resumes a waiting one past the saved limit", async () => {
+    const f = await seedIssueWithRetry();
+    const list = async (userId = "board-user"): Promise<ProviderLimitPausedTask[]> => {
+      const app = createApp({ ...boardActor(f.companyId), userId });
+      const response = await request(app).get(`/api/companies/${f.companyId}/attention/provider-limit-tasks`);
+      expect(response.status, JSON.stringify(response.body)).toBe(200);
+      return response.body;
+    };
+    await db.insert(companyMemberships).values({ companyId: f.companyId, principalType: "user", principalId: "someone-else",
+      status: "active", membershipRole: "admin" });
+    // A retry that waits for something else is not a usage limit.
+    expect(await list()).toEqual([]);
+    await db.update(heartbeatRuns).set({ scheduledRetryReason: "provider_limit_wait", createdAt: new Date("2026-05-06T18:00:01.000Z") })
+      .where(eq(heartbeatRuns.id, f.retryRunId));
+    const failedIssueId = randomUUID(), failedRunId = randomUUID();
+    await db.insert(issues).values({ id: failedIssueId, companyId: f.companyId, title: "Failed on the limit", status: "blocked",
+      assigneeAgentId: f.agentId, responsibleUserId: "board-user", issueNumber: 2 });
+    await db.insert(heartbeatRuns).values({ id: failedRunId, companyId: f.companyId, agentId: f.agentId, invocationSource: "assignment",
+      triggerDetail: "system", status: "failed", errorCode: "native_provider_usage_limit", contextSnapshot: { issueId: failedIssueId } });
+
+    expect(await list()).toEqual([
+      expect.objectContaining({ issueId: failedIssueId, observedRunId: failedRunId, expectedAt: null }),
+      expect.objectContaining({ issueId: f.issueId, observedRunId: f.retryRunId, expectedAt: f.scheduledRetryAt.toISOString() }),
+    ]);
+    expect((await list("someone-else")).map(task => task.issueId)).toEqual([f.issueId]);
+
+    const resumed = await request(createApp(boardActor(f.companyId))).post(`/api/issues/${f.issueId}/retry`)
+      .send({ idempotencyKey: randomUUID(), observedRunId: f.retryRunId, ignoreProviderLimit: true });
+    expect(resumed.status, JSON.stringify(resumed.body)).toBe(202);
+    expect(resumed.body.scheduledRetry.outcome).toBe("promoted");
+    const [run] = await db.select().from(heartbeatRuns).where(eq(heartbeatRuns.id, f.retryRunId));
+    expect(run).toMatchObject({ status: "queued", contextSnapshot: { providerLimitOverrideRunId: f.retryRunId } });
+    expect((await list()).map(task => task.issueId)).toEqual([failedIssueId]);
+
+    // Newer work on the task, or closing it, ends the pause.
+    await db.update(issues).set({ status: "done" }).where(eq(issues.id, failedIssueId));
+    expect(await list()).toEqual([]);
   });
 
   it("reports cleanup waits with the saved schedule and promotes the same retry after release", async () => {

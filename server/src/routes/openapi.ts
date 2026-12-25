@@ -1541,6 +1541,7 @@ const BOARD_ONLY_OPERATIONS = new Set([
   "GET /api/issues/{id}/chat-handoffs",
   "GET /api/companies/{companyId}/attention/history",
   "GET /api/companies/{companyId}/attention/run-history",
+  "GET /api/companies/{companyId}/attention/provider-limit-tasks",
   "GET /api/companies/{companyId}/attention/summary",
   "GET /api/companies/{companyId}/attention/tasks",
   "POST /api/companies/{companyId}/attention/prioritization/reset",
@@ -7203,6 +7204,23 @@ registry.registerPath({
 });
 
 // ─── Decisions ──────────────────────────────────────────────────────────────
+
+registry.registerPath({
+  method: "get",
+  path: "/api/companies/{companyId}/attention/provider-limit-tasks",
+  tags: ["inbox"],
+  summary: "List open tasks stopped by a model provider usage limit",
+  description: "Requires a user. Returns the caller's open tasks whose latest attempt stopped on, or waits for, a provider usage limit. Resume each one with POST /api/issues/{id}/retry, passing observedRunId and ignoreProviderLimit.",
+  request: { params: z.object({ companyId: z.string() }) },
+  responses: {
+    200: r.ok(z.array(z.object({
+      issueId: z.string().uuid(), identifier: z.string().nullable(), title: z.string(), agentName: z.string(),
+      observedRunId: z.string().uuid(), expectedAt: z.string().datetime().nullable(),
+    }))),
+    401: r.unauthorized,
+    403: r.forbidden,
+  },
+});
 
 registry.registerPath({
   method: "get",

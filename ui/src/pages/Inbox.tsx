@@ -35,6 +35,7 @@ import {
   type BlockedInboxGroupBy,
   type BlockedInboxSort,
 } from "../lib/blockedInbox";
+import { InboxLimitPaused } from "../components/InboxLimitPaused";
 import { InboxResumeWaiting } from "../components/InboxResumeWaiting";
 import { RootTaskLink } from "../components/RootTaskLink";
 import { useRootIssues } from "../hooks/useRootIssues";
@@ -3100,7 +3101,10 @@ function StreamlinedInbox({
       {actionError && <p className="text-sm text-destructive">{actionError}</p>}
 
       {tab === "mine" && !searchQuery.trim() ? (
-        <InboxResumeWaiting companyId={selectedCompanyId!} userId={currentUserId} issueLinkState={issueLinkState} />
+        <>
+          <InboxLimitPaused companyId={selectedCompanyId!} issueLinkState={issueLinkState} />
+          <InboxResumeWaiting companyId={selectedCompanyId!} userId={currentUserId} issueLinkState={issueLinkState} />
+        </>
       ) : null}
 
       {tab === "blocked" ? (
