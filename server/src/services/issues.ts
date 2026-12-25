@@ -2036,6 +2036,8 @@ export interface IssueFilters {
   issueIds?: string[];
   listProjection?: "index" | "rows";
   parentIds?: string[];
+  /** Only tasks without a parent. */
+  rootsOnly?: boolean;
   oneChildPerParent?: boolean;
   assigneeUserId?: string;
   touchedByUserId?: string;
@@ -7941,6 +7943,7 @@ async function blockedInboxIssueConditions(
       eq(issues.executionWorkspaceId, filters.executionWorkspaceId),
     );
   if (filters?.parentId) conditions.push(eq(issues.parentId, filters.parentId));
+  if (filters?.rootsOnly) conditions.push(isNull(issues.parentId));
   if (filters?.originKind)
     conditions.push(eq(issues.originKind, filters.originKind));
   if (filters?.originKindPrefix)
@@ -9973,6 +9976,7 @@ export function issueService(db: Db) {
       }
       if (filters?.parentId)
         conditions.push(eq(issues.parentId, filters.parentId));
+      if (filters?.rootsOnly) conditions.push(isNull(issues.parentId));
       if (filters?.originKind)
         conditions.push(eq(issues.originKind, filters.originKind));
       if (filters?.originKindPrefix)
@@ -10459,6 +10463,7 @@ export function issueService(db: Db) {
         );
       if (filters?.parentId)
         conditions.push(eq(issues.parentId, filters.parentId));
+      if (filters?.rootsOnly) conditions.push(isNull(issues.parentId));
       if (filters?.originKind)
         conditions.push(eq(issues.originKind, filters.originKind));
       if (filters?.originKindPrefix)
