@@ -70,9 +70,11 @@ export function summarizeOpenSubtasks(tasks: readonly TaskPanelStatusSource[]): 
     ...[...counts.keys()].filter((status) => !known.has(status)).sort(),
   ];
   const open = ordered
-    .filter((status) => status !== "done" && counts.has(status))
+    .filter((status) => status !== "done" && status !== "cancelled" && counts.has(status))
     .map((status) => `${counts.get(status)} ${STATUS_PHRASE[status] ?? status.replace(/_/g, " ")}`);
-  return open.length > 0 ? open.join(", ") : "All complete";
+  if (open.length > 0) return open.join(", ");
+  // Every subtask cancelled is not the same as every subtask completed.
+  return counts.has("done") || tasks.length === 0 ? "All complete" : "No open subtasks";
 }
 
 function startOfDay(date: Date): number {

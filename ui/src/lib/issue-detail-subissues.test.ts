@@ -203,3 +203,31 @@ describe("buildIssueSiblingNavigation", () => {
     });
   });
 });
+
+describe("a finished parent", () => {
+  const children = [
+    issue("1", "done", "2026-01-01"),
+    issue("2", "done", "2026-01-02"),
+    issue("3", "done", "2026-01-03"),
+    issue("4", "backlog", "2026-01-04"),
+    issue("5", "cancelled", "2026-01-05"),
+  ];
+
+  it.each([
+    ["done", "Task done · 1 still open"],
+    ["cancelled", "Task cancelled · 1 still open"],
+  ] as const)("has no next step when %s and says how many are still open", (status, note) => {
+    const summary = buildSubIssueProgressSummary(children, status);
+    expect(summary).toMatchObject({ doneCount: 3, totalCount: 4, target: null, finishedParentNote: note });
+  });
+
+  it("keeps the next step while the parent is still going", () => {
+    const summary = buildSubIssueProgressSummary(children, "in_progress");
+    expect(summary.target).toMatchObject({ kind: "next", issue: { id: "4" } });
+    expect(summary.finishedParentNote).toBeNull();
+  });
+
+  it("does not point at blocked sub-tasks either", () => {
+    expect(buildSubIssueProgressSummary([issue("1", "blocked", "2026-01-01")], "done").target).toBeNull();
+  });
+});

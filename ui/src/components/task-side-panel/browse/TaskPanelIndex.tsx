@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { TASK_PANEL_ALL_TASKS_LIMIT, useTaskPanelAllTasks } from "@/hooks/useTaskPanelAllTasks";
 import { useTaskPanelPeople } from "@/hooks/useTaskPanelPeople";
+import { finishedParentNote } from "@/lib/issue-detail-subissues";
 import { issueStatusOrder } from "@/lib/issue-filters";
 import { Link } from "@/lib/router";
 import {
@@ -37,15 +38,16 @@ function Subtasks({
   assigneeName,
   issueLinkState,
 }: {
-  parent: Pick<Issue, "id" | "identifier">;
+  parent: Pick<Issue, "id" | "identifier" | "status">;
   items: Issue[];
   assigneeName: AssigneeName;
   issueLinkState?: unknown;
 }) {
-  const { nextAction, rootBlocker, remainingItems } = resolveTaskDetailSubtaskState(items);
+  const { nextAction, rootBlocker, remainingItems } = resolveTaskDetailSubtaskState(items, parent.status);
   const ordered = nextAction ? [nextAction, ...remainingItems] : remainingItems;
   const completed = items.filter((item) => item.status === "done").length;
-  const summary = summarizeOpenSubtasks(items);
+  const counted = ordered.filter((item) => item.status !== "cancelled");
+  const summary = finishedParentNote(parent.status, counted.length - completed) ?? summarizeOpenSubtasks(items);
   return (
     <section className="flex flex-col gap-3" aria-label="Subtasks">
       <div className="flex items-center justify-between gap-3">
@@ -60,11 +62,11 @@ function Subtasks({
           role="progressbar"
           aria-label="Subtask completion"
           aria-valuemin={0}
-          aria-valuemax={items.length}
+          aria-valuemax={counted.length}
           aria-valuenow={completed}
-          aria-valuetext={`${completed} of ${items.length} complete. ${summary}.`}
+          aria-valuetext={`${completed} of ${counted.length} complete. ${summary}.`}
         >
-          {ordered.map((item) => (
+          {counted.map((item) => (
             <span
               key={item.id}
               data-state={taskPanelMeterState(taskPanelVisibleStatus(item))}
@@ -76,7 +78,7 @@ function Subtasks({
         <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground">
           <span className="min-w-0 truncate">{summary}</span>
           <span className="shrink-0 tabular-nums">
-            {completed} of {items.length} complete
+            {`${completed} of ${counted.length} complete`}
           </span>
         </div>
       </div>
@@ -274,7 +276,7 @@ function AllTasks({
 }
 
 export interface TaskPanelIndexProps {
-  task: Pick<Issue, "id" | "identifier" | "companyId">;
+  task: Pick<Issue, "id" | "identifier" | "companyId" | "status">;
   ancestors?: NonNullable<Issue["ancestors"]>;
   createdFrom?: Issue["createdFrom"];
   subtasks: Issue[];
@@ -318,7 +320,7 @@ export function TaskPanelIndex({
     ...ancestors.map((item) => item.id),
     ...sortedSubtasks.map((item) => item.id),
   ]);
-  const { rootBlocker } = resolveTaskDetailSubtaskState(sortedSubtasks);
+  const { rootBlocker } = resolveTaskDetailSubtaskState(sortedSubtasks, task.status);
   if (rootBlocker) displayedTaskIds.add(rootBlocker.id);
   const projectsById = new Map(projects.map((project) => [project.id, project]));
   const groups = new Map<string, { name: string; path?: string; tasks: Issue[] }>();

@@ -59,6 +59,11 @@ const TRANSLATABLE_ATTRIBUTES = ["placeholder", "title", "aria-label"] as const;
  */
 const PATTERNS: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
   [/^Review plan revision (\d+)$/, (m) => `계획 ${m[1]}판 검토`],
+  // Sub-task progress, and what is left under a parent that is already over.
+  [/^(\d+) of (\d+) complete$/, (m) => `${m[2]}개 중 ${m[1]}개 완료`],
+  [/^Task done · (\d+) still open$/, (m) => `끝난 작업 · ${m[1]}개 남음`],
+  [/^Task cancelled · (\d+) still open$/, (m) => `취소한 작업 · ${m[1]}개 남음`],
+  [/^No open subtasks$/, () => "열린 하위 작업 없음"],
   [/^(\d[\d,]*) agents?$/, (m) => `에이전트 ${m[1]}개`],
   [/^(\d[\d,]*) tasks?$/, (m) => `작업 ${m[1]}개`],
   [/^(\d[\d,]*) projects?$/, (m) => `프로젝트 ${m[1]}개`],

@@ -325,6 +325,7 @@ import {
 } from "../context/FileViewerContext";
 import { ArtifactFileChip } from "../components/ArtifactFileChip";
 import { ScrollToBottom } from "../components/ScrollToBottom";
+import { IssueFinishedMark } from "../components/IssueFinishedMark";
 import { StatusIcon } from "../components/StatusIcon";
 import { StatusMenuSection } from "../components/StatusMenuSection";
 import { PriorityIcon } from "../components/PriorityIcon";
@@ -4518,6 +4519,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
     issue?.id,
     issue?.identifier,
     issue?.companyId,
+    issue?.status,
     issue?.ancestors,
     issue?.createdFrom,
     resolvedIssueDetailState,
@@ -5574,6 +5576,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
             showChecklist
             showProgressSummary
             parentIssueIdForCostSummary={issue.id}
+            parentStatus={issue.status}
             onUpdateIssue={handleChildIssueUpdate}
           />
         </Suspense>
@@ -8560,6 +8563,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
             {issue.identifier ?? issue.id.slice(0, 8)}
           </span>
         ) : null}
+        <IssueFinishedMark issue={issue} />
         {headerWaiting ? (
           <span className="shrink-0" data-testid="issue-header-waiting">
             <AgentQueueWaitChip queue={headerAgentQueue} />
@@ -9262,6 +9266,7 @@ export function TaskDetailSurface({ conversation, tasksTab }: { tasksTab?: TaskS
                   showChecklist
                   showProgressSummary
                   parentIssueIdForCostSummary={issue.id}
+                  parentStatus={issue.status}
                   onUpdateIssue={handleChildIssueUpdate}
                 />
               </Suspense>
