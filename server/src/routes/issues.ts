@@ -10090,6 +10090,7 @@ export function issueRoutes(
       workspaceId: uuidFilters.workspaceId,
       executionWorkspaceId: uuidFilters.executionWorkspaceId,
       parentId: uuidFilters.parentId ?? uuidFilters.parentIssueId,
+      rootsOnly: req.query.rootsOnly === "true",
       descendantOf: uuidFilters.descendantOf,
       createdFromIssueId: uuidFilters.createdFromIssueId,
       labelId: uuidFilters.labelId,

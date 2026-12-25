@@ -584,7 +584,7 @@ describeEmbeddedPostgres("inbox archive routes", () => {
     const offered = async () => {
       const res = await request(boardApp)
         .get(`/api/companies/${seeded.companyId}/issues`)
-        .query({ status: "done", inboxArchivedByUserId: "me", updatedSince: "2026-01-01T00:00:00.000Z" })
+        .query({ status: "done", rootsOnly: "true", inboxArchivedByUserId: "me", updatedSince: "2026-01-01T00:00:00.000Z" })
         .expect(200);
       return res.body.map((issue: { id: string }) => issue.id);
     };
@@ -592,6 +592,14 @@ describeEmbeddedPostgres("inbox archive routes", () => {
       request(app).patch(`/api/issues/${seeded.issueId}`).send({ status }).expect(200);
 
     await patch(agentApp, "done");
+    // A finished subtask is not offered, and must not take a place in the page.
+    await db.insert(issues).values({
+      companyId: seeded.companyId,
+      parentId: seeded.issueId,
+      title: "Step",
+      status: "done",
+      priority: "medium",
+    });
     expect(await offered()).toEqual([seeded.issueId]);
 
     await request(boardApp).post(`/api/issues/${seeded.issueId}/inbox-archive`).send({}).expect(200);

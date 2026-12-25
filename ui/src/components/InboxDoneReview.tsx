@@ -54,6 +54,8 @@ export function InboxDoneReview({
     queryKey: [...queryKeys.issues.list(companyId), "done-review", userId],
     queryFn: () => issuesApi.list(companyId, {
       status: "done",
+      // Without this, finished subtasks fill the page and older tasks drop off.
+      rootsOnly: true,
       inboxArchivedByUserId: "me",
       updatedSince: DONE_REVIEW_SINCE,
       sortField: "updated",
