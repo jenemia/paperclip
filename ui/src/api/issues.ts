@@ -211,6 +211,8 @@ export type IssueListFilters = {
   assigneeUserId?: string;
   touchedByUserId?: string;
   inboxArchivedByUserId?: string;
+  /** Only tasks updated after this ISO 8601 time. */
+  updatedSince?: string;
   inboxArchive?: IssueInboxArchiveFilter;
   unreadForUserId?: string;
   /** Add the current board user's read state without filtering task membership. */
@@ -260,6 +262,7 @@ function issueListSearchParams(filters?: IssueListFilters) {
   if (filters?.touchedByUserId)
     params.set("touchedByUserId", filters.touchedByUserId);
   if (filters?.inboxArchive) params.set("inboxArchive", filters.inboxArchive);
+  if (filters?.updatedSince) params.set("updatedSince", filters.updatedSince);
   if (filters?.inboxArchivedByUserId)
     params.set("inboxArchivedByUserId", filters.inboxArchivedByUserId);
   if (filters?.unreadForUserId)
