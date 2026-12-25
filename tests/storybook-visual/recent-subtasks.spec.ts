@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const states = ["expanded", "selected-subtask", "long-titles", "narrow", "empty-recents", "keyboard-focus", "section-collapsed", "classic"];
+const states = ["expanded", "selected-subtask", "long-titles", "narrow", "empty-recents", "keyboard-focus", "section-collapsed"];
 async function open(page: Page, state: string, theme = "dark") {
   await page.goto(`/iframe.html?id=design-recent-subtasks--${state}&viewMode=story&globals=theme:${theme}`);
   await expect.poll(() => page.evaluate(() => (window as unknown as {
@@ -33,13 +33,3 @@ for (const theme of ["light", "dark"]) {
     await page.locator(".coordinator-workspace").screenshot({ path: testInfo.outputPath(`${state}-${theme}.png`), animations: "disabled" });
   });
 }
-
-test("Classic keeps recent task actions on flat rows", async ({ page }) => {
-  await open(page, "classic");
-  const child = page.getByRole("link", { name: "Verify the saved workspace" });
-  const parent = page.getByRole("link", { name: "Ship the project workspace" });
-  expect((await child.boundingBox())!.x).toBe((await parent.boundingBox())!.x);
-  await child.hover();
-  await page.getByRole("button", { name: "More actions for Verify the saved workspace" }).click();
-  await expect(page.getByRole("menuitem", { name: "Archive", exact: true })).toBeVisible();
-});

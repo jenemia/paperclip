@@ -36,7 +36,7 @@ import { SidebarStarredProjects } from "./SidebarStarredProjects";
 import { useAgentChatEnabled } from "@/hooks/useAgentChatEnabled";
 import { useAgentChatNavigation } from "@/hooks/useAgentChatNavigation";
 import { useResponsibilitiesEnabled } from "@/hooks/useResponsibilitiesEnabled";
-import { SidebarRecentTasks } from "./SidebarRecentTasks";
+import { SidebarActiveTasks } from "./SidebarActiveTasks";
 import { useDialogActions } from "../context/DialogContext";
 import { useCompany } from "../context/CompanyContext";
 import {
@@ -297,7 +297,7 @@ function ClassicSidebar({ children }: { children?: ReactNode }) {
         {children ?? (streamlinedUiEnabled ? <SidebarAgents streamlined /> : null)}
 
         {streamlinedUiEnabled ? (
-          <SidebarRecentTasks companyId={selectedCompanyId} liveIssueIds={liveIssueIds} />
+          <SidebarActiveTasks companyId={selectedCompanyId} liveIssueIds={liveIssueIds} />
         ) : (
           <>
             <SidebarProjects />
