@@ -58,6 +58,8 @@ const TRANSLATABLE_ATTRIBUTES = ["placeholder", "title", "aria-label"] as const;
  * Captured values (names, numbers) pass through unchanged.
  */
 const PATTERNS: Array<[RegExp, (match: RegExpMatchArray) => string]> = [
+  [/^Edit concurrent runs for (.+)$/, (m) => `${m[1]} 동시 실행 수 편집`],
+  [/^Concurrent runs for (.+)$/, (m) => `${m[1]} 동시 실행 수`],
   [/^Review plan revision (\d+)$/, (m) => `계획 ${m[1]}판 검토`],
   // Sub-task progress, and what is left under a parent that is already over.
   [/^(\d+) of (\d+) complete$/, (m) => `${m[2]}개 중 ${m[1]}개 완료`],

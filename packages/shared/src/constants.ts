@@ -84,6 +84,10 @@ export const AGENT_ROLE_LABELS: Record<AgentRole, string> = {
 };
 
 export const AGENT_DEFAULT_MAX_CONCURRENT_RUNS = 20;
+export const AGENT_MIN_CONCURRENT_RUNS_LIMIT = 1;
+export const AGENT_MAX_CONCURRENT_RUNS_LIMIT = 50;
+/** `paperclip_runner` providers that run one task at a time, whatever the agent's setting says. */
+export const AGENT_SINGLE_RUN_RUNNER_PROVIDERS: readonly string[] = ["openai_dot", "grok_bot", "muse"];
 export const WORKSPACE_BRANCH_ROUTINE_VARIABLE = "workspaceBranch";
 
 // Config keys owned by Paperclip/company state rather than one concrete adapter.
