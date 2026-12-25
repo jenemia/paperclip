@@ -1,14 +1,12 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { expect, userEvent, within } from "storybook/test";
 import { CoordinatorSidebar } from "@/components/CoordinatorSidebar";
-import { SidebarRecentTasks } from "@/components/SidebarRecentTasks";
 import { recordRecentTask, getRecentTasksStorageKey } from "@/lib/recent-tasks";
 import { prepareFixtureApi } from "../../support/capability-gaps/api";
 import { storybookIssues } from "../../fixtures/paperclipData";
 import type { Issue } from "@paperclipai/shared";
 
 type Args = {
-  classic: boolean;
   childOnly: boolean;
   empty: boolean;
   collapseSection: boolean;
@@ -21,7 +19,6 @@ const companyId = "company-storybook";
 const userId = "user-board";
 const parentTitle = "Ship the project workspace";
 const childTitle = "Verify the saved workspace";
-const liveIssueIds = new Set<string>();
 
 function task(index: number, title: string, parentId: string | null = null): Issue {
   return {
@@ -33,10 +30,10 @@ function task(index: number, title: string, parentId: string | null = null): Iss
   };
 }
 
-function SidebarExample({ classic, narrow }: Args) {
+function SidebarExample({ narrow }: Args) {
   return (
     <div className={`coordinator-workspace h-screen ${narrow ? "w-60" : "w-72"}`}>
-      {classic ? <SidebarRecentTasks companyId={companyId} liveIssueIds={liveIssueIds} /> : <CoordinatorSidebar />}
+      <CoordinatorSidebar />
     </div>
   );
 }
@@ -45,10 +42,10 @@ const meta = {
   id: "design-recent-subtasks",
   title: "Oversight and operation/Navigation, profile, and announcements/Sidebar Recents",
   component: SidebarExample,
-  args: { classic: false, childOnly: false, empty: false, collapseSection: false, narrow: false, longTitles: false, focusChild: false },
+  args: { childOnly: false, empty: false, collapseSection: false, narrow: false, longTitles: false, focusChild: false },
   parameters: { layout: "fullscreen", initialEntries: ["/PAP/issues/PAP-100"], paperclip: {
     capabilities: ["navigation-preferences/preferences", "tasks/organize"], status: "current", implementation: "production", boundary: "fixtures",
-    notes: "Standard and Classic sidebars render real navigation components with simulated summary responses and browser-local visit history. The fixtures cover flat task order, independent unread state, canceled tasks, and archive filtering.",
+    notes: "The sidebar renders real navigation components with simulated summary responses and browser-local visit history. The fixtures cover flat task order, independent unread state, canceled tasks, and archive filtering.",
   } },
   beforeEach: ({ args }) => {
     const parent = task(0, parentTitle);
@@ -123,4 +120,3 @@ export const Narrow: Story = { args: { narrow: true, longTitles: true } };
 export const EmptyRecents: Story = { args: { empty: true } };
 export const KeyboardFocus: Story = { args: { focusChild: true } };
 export const SectionCollapsed: Story = { args: { collapseSection: true } };
-export const Classic: Story = { args: { classic: true } };

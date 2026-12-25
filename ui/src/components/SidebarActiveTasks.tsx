@@ -1,21 +1,17 @@
-import { useState, type FormEvent } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { Archive, MoreHorizontal, Pencil, RefreshCw } from "lucide-react";
+import { useMemo, useState, type FormEvent } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { MoreHorizontal, Pencil, RefreshCw } from "lucide-react";
+import type { Issue } from "@paperclipai/shared";
 import { agentsApi } from "@/api/agents";
 import { issuesApi } from "@/api/issues";
 import { queryKeys } from "@/lib/queryKeys";
-import { useRecentTasks } from "@/hooks/useRecentTasks";
+import { useLiveSidebarTasks } from "@/hooks/useLiveSidebarTasks";
 import {
   isTaskFocusedWarmupRoute,
   useRecentTaskOpenWarmup,
 } from "@/hooks/useRecentTaskOpenWarmup";
 import { useAccountIdentity } from "@/api/companies-query";
 import { useOptionalToastActions } from "@/context/ToastContext";
-import {
-  recordRecentTask,
-  removeRecentTask,
-  type RecentTaskEntry,
-} from "@/lib/recent-tasks";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -38,12 +34,14 @@ import { RecentTaskNavItem } from "./RecentTaskNavItem";
 import { useLocation } from "@/lib/router";
 import { taskStatusIconProps } from "@/lib/task-status-presentation";
 
-const RECENT_TASK_MENU_ITEM_CLASS =
+const TASK_MENU_ITEM_CLASS =
   "h-(--profile-popover-row-height) gap-(--profile-popover-row-gap) rounded-lg px-2.5 py-0 text-(length:--text-compact) font-medium leading-(--profile-popover-label-line-height) focus:bg-accent/50 focus:text-foreground";
 const RESTART_WAKE_RETRY_STORAGE_SUFFIX = ":restart-wake-retry";
+/** Server cap for one `ids` list request, and plenty for a sidebar. */
+const ACTIVE_TASK_LIMIT = 100;
 
 function restartWakeRetryStorageKey(companyId: string, userId: string | null) {
-  // Action retry state must survive changes to the recent-task snapshot format.
+  // The key predates this list; keeping it preserves retries that are still pending.
   return `paperclip.recentTasks:${companyId}:${userId ?? "__local_board__"}${RESTART_WAKE_RETRY_STORAGE_SUFFIX}`;
 }
 
@@ -66,7 +64,7 @@ function setRestartWakeRetryPending(storageKey: string | null, issueId: string, 
     if (issueIds.size > 0) window.localStorage.setItem(storageKey, JSON.stringify([...issueIds]));
     else window.localStorage.removeItem(storageKey);
   } catch {
-    // Recent Tasks remains usable when browser storage is unavailable.
+    // The task list remains usable when browser storage is unavailable.
   }
 }
 
@@ -74,7 +72,54 @@ function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error && error.message.trim() ? error.message : fallback;
 }
 
-export function SidebarRecentTasks({
+/**
+ * Tasks being worked on now: those with a live (running or queued) run in any
+ * status, plus every `in_progress` task. Running ones come first; otherwise the
+ * newest task leads, so rows do not jump around while agents post updates.
+ */
+function useActiveTasks(companyId: string, userId: string | null, liveIssueIds: ReadonlySet<string>) {
+  const scope = userId ?? "__local_board__";
+  // Nested under the company task list so live task updates refresh both reads.
+  const baseKey = [...queryKeys.issues.list(companyId), "sidebar-active", scope] as const;
+  const filters = { projection: "rows", includeReadState: true, includeRoutineExecutions: true, limit: ACTIVE_TASK_LIMIT } as const;
+  const liveIds = [...liveIssueIds].sort().slice(0, ACTIVE_TASK_LIMIT);
+
+  const inProgress = useQuery({
+    queryKey: [...baseKey, "in-progress"],
+    queryFn: ({ signal }) => issuesApi.listCompact(companyId, {
+      ...filters, status: "in_progress", sortField: "updated", sortDir: "desc",
+    }, { signal }),
+  });
+  const running = useQuery({
+    queryKey: [...baseKey, "live", liveIds],
+    queryFn: ({ signal }) => issuesApi.listCompact(companyId, { ...filters, ids: liveIds }, { signal }),
+    enabled: liveIds.length > 0,
+    // Keep rows in place while a changed set of runs loads.
+    placeholderData: (previous, previousQuery) => previousQuery?.queryKey[1] === companyId
+      && previousQuery?.queryKey[3] === scope ? previous : undefined,
+  });
+
+  const confirmed = useMemo(() => {
+    const byId = new Map<string, Issue>();
+    const runningRows = liveIds.length > 0 ? running.data ?? [] : [];
+    for (const task of [...(inProgress.data ?? []), ...runningRows] as Issue[]) byId.set(task.id, task);
+    return [...byId.values()];
+  }, [inProgress.data, running.data, liveIds.length]);
+  const current = useLiveSidebarTasks(companyId, confirmed);
+  const tasks = [...current.values()]
+    // A task that left `in_progress` drops out as soon as its run has ended.
+    .filter((task) => task.status === "in_progress" || liveIssueIds.has(task.id))
+    .sort((a, b) => Number(liveIssueIds.has(b.id)) - Number(liveIssueIds.has(a.id))
+      || new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+
+  return {
+    tasks,
+    isPending: inProgress.isPending || (liveIds.length > 0 && running.isPending),
+    error: inProgress.error ?? running.error,
+  };
+}
+
+export function SidebarActiveTasks({
   companyId,
   liveIssueIds,
 }: {
@@ -86,7 +131,7 @@ export function SidebarRecentTasks({
   if (!companyId || !settled) return null;
 
   return (
-    <RecentTasksList
+    <ActiveTasksList
       key={`${companyId}:${userId ?? "__local_board__"}`}
       companyId={companyId}
       userId={userId}
@@ -95,7 +140,7 @@ export function SidebarRecentTasks({
   );
 }
 
-function RecentTasksList({
+function ActiveTasksList({
   companyId,
   userId,
   liveIssueIds,
@@ -104,25 +149,23 @@ function RecentTasksList({
   userId: string | null;
   liveIssueIds: ReadonlySet<string>;
 }) {
-  const { entries, hasMore, loadMore } = useRecentTasks({ companyId, userId });
+  const { tasks, isPending, error } = useActiveTasks(companyId, userId, liveIssueIds);
   const { pathname } = useLocation();
   const warmupNavigationKey = pathname.replace(/^(\/[^/]+)?\/chats(?:\/.*)?$/, "$1/chats");
   const queryClient = useQueryClient();
   const toastActions = useOptionalToastActions();
-  const [renameEntry, setRenameEntry] = useState<RecentTaskEntry | null>(null);
+  const [renameEntry, setRenameEntry] = useState<Issue | null>(null);
   const [renameValue, setRenameValue] = useState("");
-  const [pendingAction, setPendingAction] = useState<"rename" | "archive" | "pause" | null>(null);
+  const [pendingAction, setPendingAction] = useState<"rename" | "pause" | null>(null);
   const restartRetryStorageKey = restartWakeRetryStorageKey(companyId, userId);
   const isTaskFocusedRoute = isTaskFocusedWarmupRoute(pathname);
   useRecentTaskOpenWarmup({
     companyId,
     userId,
-    tasks: entries,
+    tasks,
     navigationKey: warmupNavigationKey,
     enabled: isTaskFocusedRoute,
   });
-
-  if (entries.length === 0) return null;
 
   const refreshIssueQueries = async (issueId: string) => {
     await Promise.all([
@@ -132,7 +175,7 @@ function RecentTasksList({
     ]);
   };
 
-  const beginRename = (entry: RecentTaskEntry) => {
+  const beginRename = (entry: Issue) => {
     setRenameEntry(entry);
     setRenameValue(entry.title);
   };
@@ -149,7 +192,6 @@ function RecentTasksList({
     try {
       const updated = await issuesApi.update(renameEntry.id, { title: nextTitle });
       queryClient.setQueryData(queryKeys.issues.detail(renameEntry.id), updated);
-      recordRecentTask(updated, userId, Date.now());
       await refreshIssueQueries(renameEntry.id);
       setRenameEntry(null);
       toastActions?.pushToast({ title: "Task renamed", tone: "success" });
@@ -164,27 +206,7 @@ function RecentTasksList({
     }
   };
 
-  const archiveTask = async (entry: RecentTaskEntry) => {
-    setPendingAction("archive");
-    try {
-      await issuesApi.archiveFromInbox(entry.id);
-      removeRecentTask(companyId, entry.id, userId);
-      await refreshIssueQueries(entry.id);
-      await queryClient.invalidateQueries({
-        queryKey: queryKeys.sidebarBadges(companyId),
-      });
-    } catch (error) {
-      toastActions?.pushToast({
-        title: "Task archive failed",
-        body: errorMessage(error, "Unable to archive this task from the inbox."),
-        tone: "error",
-      });
-    } finally {
-      setPendingAction(null);
-    }
-  };
-
-  const toggleTaskPause = async (entry: RecentTaskEntry) => {
+  const toggleTaskPause = async (entry: Issue) => {
     setPendingAction("pause");
     try {
       const state = await issuesApi.getTreeControlState(entry.id);
@@ -192,7 +214,7 @@ function RecentTasksList({
         const restartIssue = await issuesApi.get(entry.id);
         setRestartWakeRetryPending(restartRetryStorageKey, entry.id, true);
         await issuesApi.releaseTreeHold(entry.id, state.activePauseHold.holdId, {
-          reason: "Restarted from Recent Tasks.",
+          reason: "Restarted from Active Tasks.",
         });
         if (restartIssue.assigneeAgentId) {
           const wakeResult = await agentsApi.wakeup(
@@ -200,7 +222,7 @@ function RecentTasksList({
             {
               source: "assignment",
               triggerDetail: "manual",
-              reason: "recent_task_restart",
+              reason: "active_task_restart",
               payload: { issueId: restartIssue.id },
             },
             restartIssue.companyId,
@@ -221,7 +243,7 @@ function RecentTasksList({
             {
               source: "assignment",
               triggerDetail: "manual",
-              reason: "recent_task_restart_retry",
+              reason: "active_task_restart_retry",
               payload: { issueId: restartIssue.id },
             },
             restartIssue.companyId,
@@ -235,7 +257,7 @@ function RecentTasksList({
       } else {
         await issuesApi.createTreeHold(entry.id, {
           mode: "pause",
-          reason: "Paused from Recent Tasks.",
+          reason: "Paused from Active Tasks.",
           releasePolicy: { strategy: "manual" },
         });
         toastActions?.pushToast({ title: "Task paused", tone: "success" });
@@ -255,8 +277,8 @@ function RecentTasksList({
     }
   };
 
-  const renderTaskRow = (entry: RecentTaskEntry) => (
-  <div key={entry.id} className="sidebar-action-row group/recent-task relative">
+  const renderTaskRow = (entry: Issue) => (
+  <div key={entry.id} className="sidebar-action-row group/active-task relative">
     <RecentTaskNavItem
       task={entry}
       label={entry.title}
@@ -273,7 +295,7 @@ function RecentTasksList({
           variant="ghost"
           size="icon-xs"
           aria-label={`More actions for ${entry.title}`}
-          className="sidebar-action-menu absolute right-2 top-(--pct-50) z-10 -translate-y-(--pct-50) text-muted-foreground pointer-events-none opacity-0 transition-opacity hover:bg-sidebar-accent dark:hover:bg-sidebar-accent hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 pointer-coarse:before:hidden group-hover/recent-task:pointer-events-auto group-hover/recent-task:opacity-100 group-focus-within/recent-task:pointer-events-auto group-focus-within/recent-task:opacity-100 data-[state=open]:pointer-events-auto data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground data-[state=open]:opacity-100"
+          className="sidebar-action-menu absolute right-2 top-(--pct-50) z-10 -translate-y-(--pct-50) text-muted-foreground pointer-events-none opacity-0 transition-opacity hover:bg-sidebar-accent dark:hover:bg-sidebar-accent hover:text-foreground focus-visible:pointer-events-auto focus-visible:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 pointer-coarse:before:hidden group-hover/active-task:pointer-events-auto group-hover/active-task:opacity-100 group-focus-within/active-task:pointer-events-auto group-focus-within/active-task:opacity-100 data-[state=open]:pointer-events-auto data-[state=open]:bg-sidebar-accent data-[state=open]:text-foreground data-[state=open]:opacity-100"
         >
           <MoreHorizontal aria-hidden="true" />
         </Button>
@@ -284,22 +306,14 @@ function RecentTasksList({
         className="w-(--profile-popover-width) rounded-xl p-1.5 shadow-(--shadow-profile-popover)"
       >
         <DropdownMenuItem
-          className={RECENT_TASK_MENU_ITEM_CLASS}
+          className={TASK_MENU_ITEM_CLASS}
           onSelect={() => beginRename(entry)}
         >
           <Pencil aria-hidden="true" />
           Rename
         </DropdownMenuItem>
         <DropdownMenuItem
-          className={RECENT_TASK_MENU_ITEM_CLASS}
-          disabled={pendingAction !== null}
-          onSelect={() => void archiveTask(entry)}
-        >
-          <Archive aria-hidden="true" />
-          Archive
-        </DropdownMenuItem>
-        <DropdownMenuItem
-          className={RECENT_TASK_MENU_ITEM_CLASS}
+          className={TASK_MENU_ITEM_CLASS}
           disabled={pendingAction !== null}
           onSelect={() => void toggleTaskPause(entry)}
         >
@@ -313,16 +327,12 @@ function RecentTasksList({
 
   return (
     <>
-      <SidebarSection label="Recent Tasks">
-        {entries.map(renderTaskRow)}
-        {hasMore ? (
-          <button
-            type="button"
-            onClick={loadMore}
-            className="w-full px-3 py-1.5 text-left text-xs text-muted-foreground hover:text-foreground"
-          >
-            Show more
-          </button>
+      <SidebarSection label="Active Tasks">
+        {tasks.map(renderTaskRow)}
+        {tasks.length === 0 ? (
+          error ? <p className="px-3 py-2 text-xs text-muted-foreground" role="alert">Couldn’t load tasks.</p>
+            : isPending ? <p className="px-3 py-2 text-xs text-muted-foreground" role="status">Loading tasks…</p>
+              : <p className="px-3 py-2 text-xs text-muted-foreground">No active tasks.</p>
         ) : null}
       </SidebarSection>
 
