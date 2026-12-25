@@ -27,6 +27,7 @@ export function registerCostCommands(program: Command): void {
     ["summary", "costs/summary"],
     ["by-agent", "costs/by-agent"],
     ["by-agent-model", "costs/by-agent-model"],
+    ["by-agent-task", "costs/by-agent-task"],
     ["by-provider", "costs/by-provider"],
     ["by-biller", "costs/by-biller"],
     ["by-project", "costs/by-project"],

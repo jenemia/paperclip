@@ -6,6 +6,7 @@ import type {
   CostByProviderModel,
   CostByBiller,
   CostByAgentModel,
+  CostByAgentTask,
   CostByProject,
   CostWindowSpendRow,
   FinanceSummary,
@@ -38,6 +39,8 @@ export const costsApi = {
     api.get<CostByAgent[]>(`/companies/${companyId}/costs/by-agent${dateParams(from, to)}`, options),
   byAgentModel: (companyId: string, from?: string, to?: string, options?: RequestOptions) =>
     api.get<CostByAgentModel[]>(`/companies/${companyId}/costs/by-agent-model${dateParams(from, to)}`, options),
+  byAgentTask: (companyId: string, from?: string, to?: string, options?: RequestOptions) =>
+    api.get<CostByAgentTask[]>(`/companies/${companyId}/costs/by-agent-task${dateParams(from, to)}`, options),
   byProject: (companyId: string, from?: string, to?: string, options?: RequestOptions) =>
     api.get<CostByProject[]>(`/companies/${companyId}/costs/by-project${dateParams(from, to)}`, options),
   byProvider: (companyId: string, from?: string, to?: string, options?: RequestOptions) =>

@@ -45,6 +45,14 @@ GET /api/companies/{companyId}/costs/by-agent
 
 Returns per-agent cost breakdown.
 
+### Tokens by Agent and Task
+
+```
+GET /api/companies/{companyId}/costs/by-agent-task
+```
+
+Returns token usage for each agent and task pair. `inputTokens` excludes cache reads, which are in `cachedInputTokens`. Usage without a visible task has a null `issueId`.
+
 ## Costs by Project
 
 ```

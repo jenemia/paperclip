@@ -194,6 +194,22 @@ export interface CostByAgentModel {
   outputTokens: number;
 }
 
+/** Token usage for one agent on one task in the selected date range. */
+export interface CostByAgentTask {
+  agentId: string | null;
+  agentName: string | null;
+  agentAppearance?: AgentAppearance | null;
+  /** Null when the usage has no task, or its task is hidden from task lists. */
+  issueId: string | null;
+  issueIdentifier: string | null;
+  issueTitle: string | null;
+  runCount: number;
+  /** Input that was not read from cache. */
+  inputTokens: number;
+  cachedInputTokens: number;
+  outputTokens: number;
+}
+
 /** spend per provider for a fixed rolling time window */
 export interface CostWindowSpendRow {
   provider: string;

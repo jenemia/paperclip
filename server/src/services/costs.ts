@@ -1,5 +1,5 @@
 import { receiptFingerprint } from "./receipt-fingerprint.js";
-import { agentAvatarUrl, resolveAgentAppearance, createCostEventSchema, createServiceCostEventSchema, normalizeCents, isUuidLike, type MoneyInput, type CostByUserReport } from "@paperclipai/shared";
+import { agentAvatarUrl, resolveAgentAppearance, createCostEventSchema, createServiceCostEventSchema, normalizeCents, isUuidLike, type MoneyInput, type CostByAgentTask, type CostByUserReport } from "@paperclipai/shared";
 import { and, desc, eq, gte, lt, lte, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "@paperclipai/db";
@@ -842,6 +842,51 @@ export function costService(db: Db, _budgetHooks: BudgetServiceHooks = {}) {
         const appearance = row.agentId ? resolveAgentAppearance(row.agentAppearance, row.agentId) : null;
         return { ...row, agentAppearance: appearance, avatarUrl: appearance ? agentAvatarUrl(appearance, 512) : undefined };
       });
+    },
+
+    byAgentTask: async (companyId: string, range?: CostDateRange): Promise<CostByAgentTask[]> => {
+      range = resolveCostDateRange(range);
+      const conditions: ReturnType<typeof eq>[] = [eq(costEvents.companyId, companyId)];
+      if (range?.from) conditions.push(gte(costEvents.occurredAt, range.from));
+      if (range?.to) conditions.push(lte(costEvents.occurredAt, range.to));
+
+      const agg = db
+        .select({
+          agentId: costEvents.agentId,
+          issueId: costEvents.issueId,
+          runCount: sql<number>`count(distinct ${costEvents.heartbeatRunId})::int`.as("run_count"),
+          inputTokens: sumAsNumber(ordinaryInputTokens).as("input_tokens"),
+          cachedInputTokens: sumAsNumber(costEvents.cachedInputTokens).as("cached_input_tokens"),
+          outputTokens: sumAsNumber(costEvents.outputTokens).as("output_tokens"),
+        })
+        .from(costEvents)
+        .where(and(...conditions))
+        .groupBy(costEvents.agentId, costEvents.issueId)
+        .as("agg");
+
+      const rows = await db
+        .select({
+          agentId: agg.agentId,
+          agentName: agents.name,
+          agentAppearance: agents.appearance,
+          issueId: issues.id,
+          issueIdentifier: issues.identifier,
+          issueTitle: issues.title,
+          runCount: agg.runCount,
+          inputTokens: agg.inputTokens,
+          cachedInputTokens: agg.cachedInputTokens,
+          outputTokens: agg.outputTokens,
+        })
+        .from(agg)
+        .leftJoin(agents, eq(agg.agentId, agents.id))
+        // Hidden tasks keep their tokens in the totals without exposing a title.
+        .leftJoin(issues, and(eq(agg.issueId, issues.id), eq(issues.companyId, companyId), visibleIssueCondition()))
+        .orderBy(desc(sql`${agg.inputTokens} + ${agg.outputTokens}`));
+
+      return rows.map(row => ({
+        ...row,
+        agentAppearance: row.agentId ? resolveAgentAppearance(row.agentAppearance, row.agentId) : null,
+      }));
     },
 
     byProject: async (companyId: string, range?: CostDateRange) => {
