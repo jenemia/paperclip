@@ -138,3 +138,14 @@ describe("PF-4 describeSessionResetReason", () => {
     }
   });
 });
+
+describe("fresh sessions for delegated results", () => {
+  const optedIn = { heartbeat: { freshSessionOnDelegatedResult: true } };
+
+  it.each(["issue_blockers_resolved", "issue_children_completed"])("explains the reset for %s only when the agent opted in", (wakeReason) => {
+    expect(shouldResetTaskSessionForWake({ wakeReason }, optedIn)).toBe(true);
+    expect(describeSessionResetReason({ wakeReason }, optedIn)).toContain(wakeReason);
+    expect(shouldResetTaskSessionForWake({ wakeReason }, { heartbeat: {} })).toBe(false);
+    expect(describeSessionResetReason({ wakeReason })).toBeNull();
+  });
+});

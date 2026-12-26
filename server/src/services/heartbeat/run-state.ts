@@ -12,6 +12,7 @@ import {
   lateralSummaryResultColumns,
 } from "./run-list-lateral.js";
 import { deriveTaskKey } from "./run-preparation.js";
+import { ISSUE_BLOCKERS_RESOLVED_WAKE_REASON, ISSUE_CHILDREN_COMPLETED_WAKE_REASON } from "../issue-dependency-wakeups.js";
 import { isCanonicalUuid, sqlPositiveIntLiteral } from "../../database-id-filter.js";
 import { retryIdempotentDatabaseOperation } from "../../database-retry.js";
 import { isConversation } from "../agent-conversations.js";
@@ -1088,10 +1089,31 @@ export function deriveTaskKeyWithHeartbeatFallback(
   return null;
 }
 
+/**
+ * A lead that delegates a stage needs its goal and the delivered result, not the
+ * transcript of the previous stage. Agents opt in with
+ * `runtimeConfig.heartbeat.freshSessionOnDelegatedResult: true`; retries,
+ * comments, and monitor wakes still continue the existing session.
+ */
+function startsFreshOnDelegatedResult(
+  contextSnapshot: Record<string, unknown> | null | undefined,
+  agentRuntimeConfig: unknown,
+) {
+  const heartbeat = parseObject(parseObject(agentRuntimeConfig).heartbeat);
+  if (heartbeat.freshSessionOnDelegatedResult !== true) return false;
+  const wakeReason = readNonEmptyString(contextSnapshot?.wakeReason);
+  return (
+    wakeReason === ISSUE_BLOCKERS_RESOLVED_WAKE_REASON ||
+    wakeReason === ISSUE_CHILDREN_COMPLETED_WAKE_REASON
+  );
+}
+
 export function shouldResetTaskSessionForWake(
   contextSnapshot: Record<string, unknown> | null | undefined,
+  agentRuntimeConfig?: unknown,
 ) {
   if (contextSnapshot?.forceFreshSession === true) return true;
+  if (startsFreshOnDelegatedResult(contextSnapshot, agentRuntimeConfig)) return true;
 
   const wakeReason = readNonEmptyString(contextSnapshot?.wakeReason);
   if (
@@ -1111,9 +1133,12 @@ export function shouldResetTaskSessionForWake(
 
 export function describeSessionResetReason(
   contextSnapshot: Record<string, unknown> | null | undefined,
+  agentRuntimeConfig?: unknown,
 ) {
   if (contextSnapshot?.forceFreshSession === true)
     return "forceFreshSession was requested";
+  if (startsFreshOnDelegatedResult(contextSnapshot, agentRuntimeConfig))
+    return `wake reason is ${readNonEmptyString(contextSnapshot?.wakeReason)} (agent reviews delegated results in a fresh session)`;
 
   const wakeReason = readNonEmptyString(contextSnapshot?.wakeReason);
   if (wakeReason === "issue_assigned") return "wake reason is issue_assigned";
@@ -1851,7 +1876,7 @@ export function createHeartbeatRunState(db: Db) {
       )
     )
       return true;
-    if (shouldResetTaskSessionForWake(input.contextSnapshot)) return false;
+    if (shouldResetTaskSessionForWake(input.contextSnapshot, input.agent.runtimeConfig)) return false;
     if (!input.taskKey) return false;
 
     const codec = getAdapterSessionCodec(input.agent.adapterType);
