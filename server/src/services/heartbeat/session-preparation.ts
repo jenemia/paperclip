@@ -91,7 +91,7 @@ export async function prepareHeartbeatSession(db: Db, input: HeartbeatSessionPre
   const earlyResetTaskSession =
     context.workspaceSelectionChanged === true ||
     willForceFreshForToolRefresh ||
-    shouldResetTaskSessionForWake(context);
+    shouldResetTaskSessionForWake(context, agent.runtimeConfig);
   const runContentDeletedPromise =
     !earlyResetTaskSession && taskSession?.lastRunId
       ? runContentDeleted(db, agent.companyId, taskSession.lastRunId)
@@ -205,7 +205,7 @@ export async function prepareHeartbeatSession(db: Db, input: HeartbeatSessionPre
   if (willForceFreshForToolRefresh) {
     context.forceFreshSession = true;
   }
-  const wakeSessionResetReason = describeSessionResetReason(context);
+  const wakeSessionResetReason = describeSessionResetReason(context, agent.runtimeConfig);
   const sessionConfigFreshness = resolveTaskSessionConfigFreshness({
     hasTaskSession: taskSession != null,
     configuredModel,

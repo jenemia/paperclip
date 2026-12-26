@@ -24,6 +24,7 @@ function createInput(
     lastRunId?: string | null;
     storedFingerprint?: string;
     adapterType?: string;
+    agentRuntimeConfig?: Record<string, unknown>;
     getLatestAgentConfigRevision?: HeartbeatSessionPreparationInput["getLatestAgentConfigRevision"];
   } = {},
 ): HeartbeatSessionPreparationInput {
@@ -41,7 +42,7 @@ function createInput(
       companyId: "company-1",
       adapterType: overrides.adapterType ?? "paperclip_runner",
       adapterConfig: { model: "gemini-4-neon-medium" },
-      runtimeConfig: {},
+      runtimeConfig: overrides.agentRuntimeConfig ?? {},
     } as unknown as HeartbeatSessionPreparationInput["agent"],
     task: {
       context: overrides.context ?? {},
@@ -190,6 +191,40 @@ describe("prepareHeartbeatSession", () => {
     const result = await prepareHeartbeatSession(fakeDb, createInput({ storedFingerprint: "fp-match" }));
     expect(result.resetTaskSession).toBe(true);
     expect(result.taskSessionForRun).toBeNull();
+  });
+
+  it.each([
+    { wakeReason: "issue_blockers_resolved", optedIn: true, resumed: null },
+    { wakeReason: "issue_children_completed", optedIn: true, resumed: null },
+    { wakeReason: "issue_blockers_resolved", optedIn: false, resumed: "0b8489f2-bc8b-43fe-a3ef-29c70915abb1" },
+    { wakeReason: "issue_commented", optedIn: true, resumed: "0b8489f2-bc8b-43fe-a3ef-29c70915abb1" },
+    { wakeReason: "provider_limit_retry", optedIn: true, resumed: "0b8489f2-bc8b-43fe-a3ef-29c70915abb1" },
+  ])("resumes $resumed for $wakeReason when fresh delegated-result reviews are $optedIn", async ({ wakeReason, optedIn, resumed }) => {
+    vi.spyOn(agentInstructionsModule, "agentInstructionsService").mockReturnValue({
+      getManagedEntryFingerprint: vi.fn(async () => null),
+    } as unknown as ReturnType<typeof agentInstructionsModule.agentInstructionsService>);
+    vi.spyOn(runSessionResetModule, "runContentDeleted").mockResolvedValue(false);
+    vi.spyOn(workspacesModule, "buildEffectiveRunSessionConfigMetadata").mockResolvedValue({
+      fingerprint: "fp-match",
+      sources: {},
+    } as unknown as Awaited<ReturnType<typeof workspacesModule.buildEffectiveRunSessionConfigMetadata>>);
+    vi.spyOn(workspacesModule, "resolveTaskSessionConfigFreshness").mockReturnValue({
+      reset: false,
+      reasons: [],
+      storedFingerprint: "fp-match",
+      currentFingerprint: "fp-match",
+    } as unknown as ReturnType<typeof workspacesModule.resolveTaskSessionConfigFreshness>);
+
+    const input = createInput({
+      context: { wakeReason, issueId: "issue-1" },
+      storedFingerprint: "fp-match",
+      agentRuntimeConfig: optedIn ? { heartbeat: { freshSessionOnDelegatedResult: true } } : {},
+    });
+    input.session.taskSessionDecodedParams = { sessionId: "0b8489f2-bc8b-43fe-a3ef-29c70915abb1" };
+
+    const result = await prepareHeartbeatSession(fakeDb, input);
+    expect(result.taskResumeSessionId).toBe(resumed);
+    expect(result.resetTaskSession).toBe(resumed === null);
   });
 
   it("skips runContentDeleted when an early wake/workspace reset already applies", async () => {
